@@ -1,0 +1,46 @@
+{
+  "appId": "com.sayiarenasi.matematik",
+  "productName": "Sayı Arenası",
+  "copyright": "Sayı Arenası Matematik Oyunu",
+  "extraMetadata": {
+    "name": "sayi-arenasi",
+    "version": "1.0.0",
+    "main": "electron/main.cjs",
+    "author": "Sayı Arenası <iletisim@sayiarenasi.app>",
+    "homepage": "https://sayiarenasi.app"
+  },
+  "directories": {
+    "output": "release"
+  },
+  "files": [
+    "dist/**/*",
+    "electron/**/*",
+    "public/pwa-512x512.png",
+    "package.json"
+  ],
+  "win": {
+    "target": [
+      { "target": "nsis", "arch": ["x64"] },
+      { "target": "portable", "arch": ["x64"] }
+    ],
+    "icon": "public/pwa-512x512.png",
+    "artifactName": "Sayi-Arenasi-${version}-${arch}.${ext}"
+  },
+  "nsis": {
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "shortcutName": "Sayı Arenası"
+  },
+  "linux": {
+    "target": [
+      { "target": "AppImage", "arch": ["x64"] },
+      { "target": "deb", "arch": ["x64"] }
+    ],
+    "category": "Education",
+    "icon": "public/pwa-512x512.png",
+    "synopsis": "Akıllı tahta uyumlu sınıf içi matematik oyunu",
+    "description": "5-8. sınıf matematik oyunları. Pardus (ETAP) ve Ubuntu uyumludur.",
+    "artifactName": "Sayi-Arenasi-Pardus-${version}-${arch}.${ext}"
+  }
+}

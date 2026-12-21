@@ -1,0 +1,62 @@
+name: Masaustu Paketleri (Windows EXE ve Pardus)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Bagimliliklari kur
+        run: npm install
+      - name: Electron araclarini kur
+        run: npm install --no-save electron electron-builder
+      - name: Web paketini derle (cevrimdisi)
+        env:
+          ELECTRON_BUILD: 'true'
+        run: npm run build
+      - name: Windows EXE olustur
+        run: npx electron-builder --win --config electron-builder.json --publish never
+      - name: Windows EXE yukle
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sayi-Arenasi-Windows-EXE
+          path: release/*.exe
+
+  build-pardus-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Bagimliliklari kur
+        run: npm install
+      - name: Electron araclarini kur
+        run: npm install --no-save electron electron-builder
+      - name: Web paketini derle (cevrimdisi)
+        env:
+          ELECTRON_BUILD: 'true'
+        run: npm run build
+      - name: Pardus AppImage ve DEB olustur
+        run: npx electron-builder --linux --config electron-builder.json --publish never
+      - name: Pardus paketlerini yukle
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sayi-Arenasi-Pardus-Linux
+          path: |
+            release/*.AppImage
+            release/*.deb

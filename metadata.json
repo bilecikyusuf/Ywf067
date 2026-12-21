@@ -1,0 +1,6 @@
+{
+  "name": "Sayı Arenası",
+  "description": "Akıllı tahta ve dokunmatik ekran uyumlu, fare ve klavye desteği ayarlardan seçilebilen eğlenceli sınıf içi matematik oyunu.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
