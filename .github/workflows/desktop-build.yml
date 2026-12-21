@@ -21,14 +21,16 @@ jobs:
         with:
           node-version: 22
       - name: Bagimliliklari kur
-        run: npm install
+        run: npm install --legacy-peer-deps
       - name: Electron araclarini kur
-        run: npm install --no-save electron electron-builder
+        run: npm install --save-dev --legacy-peer-deps electron electron-builder
       - name: Web paketini derle (cevrimdisi)
         env:
           ELECTRON_BUILD: 'true'
         run: npm run build
       - name: Windows EXE olustur
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: npx electron-builder --win --config electron-builder.json --publish never
       - name: Windows EXE yukle
         uses: actions/upload-artifact@v4
@@ -44,14 +46,16 @@ jobs:
         with:
           node-version: 22
       - name: Bagimliliklari kur
-        run: npm install
+        run: npm install --legacy-peer-deps
       - name: Electron araclarini kur
-        run: npm install --no-save electron electron-builder
+        run: npm install --save-dev --legacy-peer-deps electron electron-builder
       - name: Web paketini derle (cevrimdisi)
         env:
           ELECTRON_BUILD: 'true'
         run: npm run build
       - name: Pardus AppImage ve DEB olustur
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: npx electron-builder --linux --config electron-builder.json --publish never
       - name: Pardus paketlerini yukle
         uses: actions/upload-artifact@v4

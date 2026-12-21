@@ -9,6 +9,7 @@
     "author": "Sayı Arenası <iletisim@sayiarenasi.app>",
     "homepage": "https://sayiarenasi.app"
   },
+  "npmRebuild": false,
   "directories": {
     "output": "release"
   },
@@ -16,7 +17,8 @@
     "dist/**/*",
     "electron/**/*",
     "public/pwa-512x512.png",
-    "package.json"
+    "package.json",
+    "!node_modules/**/*"
   ],
   "win": {
     "target": [
