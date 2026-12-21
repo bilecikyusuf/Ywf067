@@ -32,11 +32,15 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: npx electron-builder --win --config electron-builder.json --publish never
+      - name: Olusan dosyalari listele
+        shell: bash
+        run: ls -lh release/
       - name: Windows EXE yukle
         uses: actions/upload-artifact@v4
         with:
           name: Sayi-Arenasi-Windows-EXE
           path: release/*.exe
+          if-no-files-found: error
 
   build-pardus-linux:
     runs-on: ubuntu-latest
@@ -57,6 +61,8 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: npx electron-builder --linux --config electron-builder.json --publish never
+      - name: Olusan dosyalari listele
+        run: ls -lh release/
       - name: Pardus paketlerini yukle
         uses: actions/upload-artifact@v4
         with:
@@ -64,3 +70,33 @@ jobs:
           path: |
             release/*.AppImage
             release/*.deb
+          if-no-files-found: error
+
+  publish-release:
+    needs: [build-windows, build-pardus-linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Indirilen dosyalari listele
+        run: find artifacts -type f -exec ls -lh {} +
+      - name: Releases sayfasina dogrudan yukle
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          FILES=$(find artifacts -type f \( -name '*.exe' -o -name '*.AppImage' -o -name '*.deb' \))
+          if [ -z "$FILES" ]; then
+            echo "Hata: Yuklenecek dosya bulunamadi!"
+            exit 1
+          fi
+          gh release view en-guncel --repo "${{ github.repository }}" >/dev/null 2>&1 || \
+            gh release create en-guncel \
+              --repo "${{ github.repository }}" \
+              --target "${{ github.sha }}" \
+              --title "Sayi Arenasi - Indir (Windows EXE ve Pardus)" \
+              --notes "Windows icin .exe (Tasinabilir = direkt acilir, Kurulum = bilgisayara kurar). Pardus (ETAP) akilli tahta icin .deb veya .AppImage dosyasini indirip acabilirsin." \
+              --latest
+          echo "$FILES" | xargs -d '\n' gh release upload en-guncel --repo "${{ github.repository }}" --clobber

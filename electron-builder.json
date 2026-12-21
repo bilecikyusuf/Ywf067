@@ -29,14 +29,17 @@
       { "target": "nsis", "arch": ["x64"] },
       { "target": "portable", "arch": ["x64"] }
     ],
-    "icon": "public/pwa-512x512.png",
-    "artifactName": "Sayi-Arenasi-${version}-${arch}.${ext}"
+    "icon": "public/pwa-512x512.png"
   },
   "nsis": {
     "oneClick": false,
     "allowToChangeInstallationDirectory": true,
     "createDesktopShortcut": true,
-    "shortcutName": "Sayı Arenası"
+    "shortcutName": "Sayı Arenası",
+    "artifactName": "Sayi-Arenasi-Kurulum-${version}-${arch}.${ext}"
+  },
+  "portable": {
+    "artifactName": "Sayi-Arenasi-Tasinabilir-${version}-${arch}.${ext}"
   },
   "linux": {
     "target": [
