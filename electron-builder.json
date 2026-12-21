@@ -5,8 +5,12 @@
   "extraMetadata": {
     "name": "sayi-arenasi",
     "version": "1.0.0",
+    "description": "Akilli tahta uyumlu 5-8. sinif matematik oyunu",
     "main": "electron/main.cjs",
-    "author": "Sayı Arenası <iletisim@sayiarenasi.app>",
+    "author": {
+      "name": "Sayi Arenasi",
+      "email": "iletisim@sayiarenasi.app"
+    },
     "homepage": "https://sayiarenasi.app"
   },
   "npmRebuild": false,
@@ -40,9 +44,11 @@
       { "target": "deb", "arch": ["x64"] }
     ],
     "category": "Education",
+    "maintainer": "Sayi Arenasi <iletisim@sayiarenasi.app>",
+    "vendor": "Sayi Arenasi",
     "icon": "public/pwa-512x512.png",
-    "synopsis": "Akıllı tahta uyumlu sınıf içi matematik oyunu",
-    "description": "5-8. sınıf matematik oyunları. Pardus (ETAP) ve Ubuntu uyumludur.",
+    "synopsis": "Akilli tahta uyumlu sinif ici matematik oyunu",
+    "description": "5-8. sinif matematik oyunlari. Pardus (ETAP) ve Ubuntu uyumludur.",
     "artifactName": "Sayi-Arenasi-Pardus-${version}-${arch}.${ext}"
   }
 }

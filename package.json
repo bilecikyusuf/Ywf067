@@ -2,6 +2,11 @@
   "name": "react-example",
   "private": true,
   "version": "0.0.0",
+  "description": "Akilli tahta uyumlu 5-8. sinif matematik oyunu",
+  "author": {
+    "name": "Sayi Arenasi",
+    "email": "iletisim@sayiarenasi.app"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
