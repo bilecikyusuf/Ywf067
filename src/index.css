@@ -107,6 +107,55 @@
   animation: burst-float 650ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes elder-talk-mouth {
+  0%, 100% { transform: scaleY(0.35); }
+  50% { transform: scaleY(1.25); }
+}
+
+@keyframes elder-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+
+@keyframes elder-wave {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-18deg); }
+}
+
+@keyframes sparkle-rise {
+  0% { transform: translateY(0) scale(0.7); opacity: 0; }
+  35% { opacity: 1; }
+  100% { transform: translateY(-28px) scale(1.1); opacity: 0; }
+}
+
+@keyframes portal-flash {
+  0% { opacity: 0; transform: scale(0.85); }
+  40% { opacity: 1; transform: scale(1.06); }
+  100% { opacity: 0; transform: scale(1.25); }
+}
+
+.animate-elder-bob {
+  animation: elder-bob 1.8s ease-in-out infinite;
+}
+
+.animate-elder-mouth {
+  transform-origin: center;
+  animation: elder-talk-mouth 220ms ease-in-out infinite;
+}
+
+.animate-elder-wave {
+  transform-origin: 24px 62px;
+  animation: elder-wave 680ms ease-in-out infinite;
+}
+
+.animate-sparkle-rise {
+  animation: sparkle-rise 1.9s ease-out infinite;
+}
+
+.animate-portal-flash {
+  animation: portal-flash 650ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 .board-large-text {
   font-size: 112%;
 }
@@ -114,7 +163,12 @@
 @media (prefers-reduced-motion: reduce) {
   .animate-shake,
   .animate-pop-in,
-  .animate-burst-float {
+  .animate-burst-float,
+  .animate-elder-bob,
+  .animate-elder-mouth,
+  .animate-elder-wave,
+  .animate-sparkle-rise,
+  .animate-portal-flash {
     animation: none !important;
   }
 

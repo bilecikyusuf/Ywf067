@@ -1,6 +1,15 @@
 import type { GradeId } from './curriculum';
 
-export type HairStyle = 'short' | 'curly' | 'long' | 'spiky' | 'bun';
+export type HeroGender = 'girl' | 'boy';
+
+export type HairStyle =
+  | 'short'
+  | 'curly'
+  | 'long'
+  | 'spiky'
+  | 'bun'
+  | 'ponytail'
+  | 'buns';
 
 export const HAIR_STYLES: { id: HairStyle; label: string }[] = [
   { id: 'short', label: 'Kısa' },
@@ -8,6 +17,8 @@ export const HAIR_STYLES: { id: HairStyle; label: string }[] = [
   { id: 'long', label: 'Uzun' },
   { id: 'spiky', label: 'Dikenli' },
   { id: 'bun', label: 'Topuz' },
+  { id: 'ponytail', label: 'At Kuyruğu' },
+  { id: 'buns', label: 'Çift Topuz' },
 ];
 
 export const HAIR_COLORS: { id: string; label: string; hex: string }[] = [
@@ -17,6 +28,7 @@ export const HAIR_COLORS: { id: string; label: string; hex: string }[] = [
   { id: 'blue', label: 'Mavi', hex: '#1d4ed8' },
   { id: 'red', label: 'Kızıl', hex: '#dc2626' },
   { id: 'purple', label: 'Mor', hex: '#7c3aed' },
+  { id: 'pink', label: 'Pembe', hex: '#db2777' },
 ];
 
 export const OUTFIT_COLORS: { id: string; label: string; hex: string }[] = [
@@ -24,6 +36,8 @@ export const OUTFIT_COLORS: { id: string; label: string; hex: string }[] = [
   { id: 'cobalt', label: 'Kobalt', hex: '#1d4ed8' },
   { id: 'crimson', label: 'Kırmızı', hex: '#dc2626' },
   { id: 'amber', label: 'Kehribar', hex: '#d97706' },
+  { id: 'rose', label: 'Gül', hex: '#e11d48' },
+  { id: 'violet', label: 'Mor', hex: '#7c3aed' },
 ];
 
 export interface ShopItem {
@@ -44,7 +58,7 @@ export const SHOP_ITEMS: ShopItem[] = [
     id: 'outfit_knight',
     slot: 'outfit',
     name: 'Mavi Şövalye Zırhı',
-    description: '+35 Can, +%10 XP',
+    description: '+35 Can, +%10 XP, +3 Güç',
     price: 80,
     color: '#1e40af',
     bonusHp: 35,
@@ -63,6 +77,18 @@ export const SHOP_ITEMS: ShopItem[] = [
     xpPct: 25,
     coinPct: 15,
     bonusAtk: 6,
+  },
+  {
+    id: 'outfit_star',
+    slot: 'outfit',
+    name: 'Yıldız Muhafızı Seti',
+    description: '+110 Can, +%40 XP, +%25 Altın',
+    price: 360,
+    color: '#7c3aed',
+    bonusHp: 110,
+    xpPct: 40,
+    coinPct: 25,
+    bonusAtk: 12,
   },
   {
     id: 'hat_wizard',
@@ -89,6 +115,18 @@ export const SHOP_ITEMS: ShopItem[] = [
     bonusAtk: 5,
   },
   {
+    id: 'hat_celestial',
+    slot: 'hat',
+    name: 'Galaksi Tacı',
+    description: '+75 Can, +%35 XP, +%35 Altın',
+    price: 420,
+    color: '#0ea5e9',
+    bonusHp: 75,
+    xpPct: 35,
+    coinPct: 35,
+    bonusAtk: 10,
+  },
+  {
     id: 'weapon_crystal',
     slot: 'weapon',
     name: 'Kristal Sayı Asası',
@@ -111,6 +149,18 @@ export const SHOP_ITEMS: ShopItem[] = [
     xpPct: 0,
     coinPct: 20,
     bonusAtk: 18,
+  },
+  {
+    id: 'weapon_rainbow',
+    slot: 'weapon',
+    name: 'Efsanevi Yıldız Kılıcı',
+    description: '+32 Saldırı, +%30 XP, +%25 Altın',
+    price: 480,
+    color: '#ec4899',
+    bonusHp: 35,
+    xpPct: 30,
+    coinPct: 25,
+    bonusAtk: 32,
   },
 ];
 
@@ -200,7 +250,348 @@ export const ENEMY_SKILLS: EnemySkill[] = [
   { id: 'drain', name: 'Can Emme', damageMult: 0.9, healSelf: 14, color: '#059669' },
 ];
 
-export type EnemyKind = 'slime' | 'imp' | 'bot' | 'boss';
+export type EnemyKind = 'slime' | 'imp' | 'bot' | 'golem' | 'knight' | 'boss';
+
+export type BiomeTreeType =
+  | 'pine'
+  | 'cactus'
+  | 'snow'
+  | 'candy'
+  | 'mushroom'
+  | 'lava'
+  | 'cloud'
+  | 'coral'
+  | 'tower'
+  | 'bamboo'
+  | 'crystal'
+  | 'sun'
+  | 'space'
+  | 'rainbow'
+  | 'royal';
+
+export interface RpgWorldDef {
+  id: number;
+  name: string;
+  subtitle: string;
+  skyColor: string;
+  fogColor: string;
+  groundColor: string;
+  pathColor: string;
+  hillColor: string;
+  roofColor: string;
+  treeType: BiomeTreeType;
+  treeColor: string;
+  treeAccent: string;
+  portalColor: string;
+  enemyTint: string;
+  bossName: string;
+  bossTint: string;
+  enemyScale: number;
+  rewardScale: number;
+}
+
+export const RPG_WORLDS: RpgWorldDef[] = [
+  {
+    id: 1,
+    name: 'Zümrüt Çayır',
+    subtitle: 'Başlangıç köyü ve neşeli çayırlar',
+    skyColor: '#8ad8ff',
+    fogColor: '#bfeaff',
+    groundColor: '#69c972',
+    pathColor: '#f3d999',
+    hillColor: '#48b361',
+    roofColor: '#d9483b',
+    treeType: 'pine',
+    treeColor: '#1f8f4e',
+    treeAccent: '#166534',
+    portalColor: '#38bdf8',
+    enemyTint: '#3b82f6',
+    bossName: 'Kızıl Ejder',
+    bossTint: '#dc2626',
+    enemyScale: 1.0,
+    rewardScale: 1.0,
+  },
+  {
+    id: 2,
+    name: 'Altın Çöl',
+    subtitle: 'Sıcak kum tepeleri ve kaktüs vahası',
+    skyColor: '#ffd485',
+    fogColor: '#ffe4ad',
+    groundColor: '#e8c068',
+    pathColor: '#f5e2ad',
+    hillColor: '#d4a348',
+    roofColor: '#0284c7',
+    treeType: 'cactus',
+    treeColor: '#2d8a4e',
+    treeAccent: '#fbbf24',
+    portalColor: '#f59e0b',
+    enemyTint: '#d97706',
+    bossName: 'Kum Firavunu Ejder',
+    bossTint: '#b45309',
+    enemyScale: 1.25,
+    rewardScale: 1.3,
+  },
+  {
+    id: 3,
+    name: 'Buzul Diyarı',
+    subtitle: 'Parlak kar ormanları ve buz tepeleri',
+    skyColor: '#99d5ff',
+    fogColor: '#d9f0ff',
+    groundColor: '#dbeafe',
+    pathColor: '#93c5fd',
+    hillColor: '#bae6fd',
+    roofColor: '#2563eb',
+    treeType: 'snow',
+    treeColor: '#38bdf8',
+    treeAccent: '#f8fafc',
+    portalColor: '#06b6d4',
+    enemyTint: '#0284c7',
+    bossName: 'Buz Kralı Ejder',
+    bossTint: '#0369a1',
+    enemyScale: 1.5,
+    rewardScale: 1.55,
+  },
+  {
+    id: 4,
+    name: 'Şeker Vadisi',
+    subtitle: 'Pamuk şeker ağaçları ve renkli yollar',
+    skyColor: '#fbcfe8',
+    fogColor: '#fce7f3',
+    groundColor: '#f9a8d4',
+    pathColor: '#fef3c7',
+    hillColor: '#f472b6',
+    roofColor: '#7c3aed',
+    treeType: 'candy',
+    treeColor: '#ec4899',
+    treeAccent: '#fef08a',
+    portalColor: '#ec4899',
+    enemyTint: '#db2777',
+    bossName: 'Şeker Canavarı',
+    bossTint: '#be185d',
+    enemyScale: 1.75,
+    rewardScale: 1.8,
+  },
+  {
+    id: 5,
+    name: 'Mantar Ormanı',
+    subtitle: 'Dev benekli mantarların büyülü gölgesi',
+    skyColor: '#a7f3d0',
+    fogColor: '#d1fae5',
+    groundColor: '#34d399',
+    pathColor: '#fde68a',
+    hillColor: '#059669',
+    roofColor: '#ef4444',
+    treeType: 'mushroom',
+    treeColor: '#ef4444',
+    treeAccent: '#fef9c3',
+    portalColor: '#10b981',
+    enemyTint: '#7c3aed',
+    bossName: 'Dev Mantar Ejder',
+    bossTint: '#6d28d9',
+    enemyScale: 2.0,
+    rewardScale: 2.1,
+  },
+  {
+    id: 6,
+    name: 'Lav Kalesi',
+    subtitle: 'Ateş dağları ve sıcak bazalt yollar',
+    skyColor: '#fca5a5',
+    fogColor: '#fed7aa',
+    groundColor: '#78350f',
+    pathColor: '#fb923c',
+    hillColor: '#451a03',
+    roofColor: '#f97316',
+    treeType: 'lava',
+    treeColor: '#dc2626',
+    treeAccent: '#facc15',
+    portalColor: '#f97316',
+    enemyTint: '#ea580c',
+    bossName: 'Alev Sultanı',
+    bossTint: '#991b1b',
+    enemyScale: 2.3,
+    rewardScale: 2.4,
+  },
+  {
+    id: 7,
+    name: 'Bulut Adası',
+    subtitle: 'Gökyüzünün üzerinde pamuk gibi ada',
+    skyColor: '#60a5fa',
+    fogColor: '#dbeafe',
+    groundColor: '#f1f5f9',
+    pathColor: '#bae6fd',
+    hillColor: '#e2e8f0',
+    roofColor: '#f59e0b',
+    treeType: 'cloud',
+    treeColor: '#93c5fd',
+    treeAccent: '#fbbf24',
+    portalColor: '#60a5fa',
+    enemyTint: '#0ea5e9',
+    bossName: 'Fırtına Ejderi',
+    bossTint: '#1d4ed8',
+    enemyScale: 2.6,
+    rewardScale: 2.75,
+  },
+  {
+    id: 8,
+    name: 'Mercan Resifi',
+    subtitle: 'Parıldayan deniz altı mercan bahçesi',
+    skyColor: '#22d3ee',
+    fogColor: '#67e8f9',
+    groundColor: '#0e7490',
+    pathColor: '#67e8f9',
+    hillColor: '#155e75',
+    roofColor: '#fb7185',
+    treeType: 'coral',
+    treeColor: '#f43f5e',
+    treeAccent: '#fde047',
+    portalColor: '#14b8a6',
+    enemyTint: '#06b6d4',
+    bossName: 'Mercan Muhafızı',
+    bossTint: '#e11d48',
+    enemyScale: 2.95,
+    rewardScale: 3.1,
+  },
+  {
+    id: 9,
+    name: 'Gece Kulesi',
+    subtitle: 'Yıldızlı gece göğünde mor çayırlar',
+    skyColor: '#312e81',
+    fogColor: '#4338ca',
+    groundColor: '#4c1d95',
+    pathColor: '#c4b5fd',
+    hillColor: '#3730a3',
+    roofColor: '#fbbf24',
+    treeType: 'tower',
+    treeColor: '#6366f1',
+    treeAccent: '#fde047',
+    portalColor: '#a855f7',
+    enemyTint: '#8b5cf6',
+    bossName: 'Ay Gölgesi Ejderi',
+    bossTint: '#4f46e5',
+    enemyScale: 3.3,
+    rewardScale: 3.45,
+  },
+  {
+    id: 10,
+    name: 'Bambu Tepesi',
+    subtitle: 'Huzurlu sisli bambu korusu',
+    skyColor: '#bef264',
+    fogColor: '#ecfccb',
+    groundColor: '#84cc16',
+    pathColor: '#fef08a',
+    hillColor: '#4d7c0f',
+    roofColor: '#dc2626',
+    treeType: 'bamboo',
+    treeColor: '#15803d',
+    treeAccent: '#a3e635',
+    portalColor: '#22c55e',
+    enemyTint: '#16a34a',
+    bossName: 'Yeşim Ejderha',
+    bossTint: '#166534',
+    enemyScale: 3.7,
+    rewardScale: 3.85,
+  },
+  {
+    id: 11,
+    name: 'Kristal Mağara',
+    subtitle: 'Parlayan elmas ve safir sütunlar',
+    skyColor: '#7dd3fc',
+    fogColor: '#a5f3fc',
+    groundColor: '#334155',
+    pathColor: '#7dd3fc',
+    hillColor: '#1e293b',
+    roofColor: '#06b6d4',
+    treeType: 'crystal',
+    treeColor: '#38bdf8',
+    treeAccent: '#e0f2fe',
+    portalColor: '#0ea5e9',
+    enemyTint: '#06b6d4',
+    bossName: 'Elmas Golem Boss',
+    bossTint: '#0284c7',
+    enemyScale: 4.1,
+    rewardScale: 4.3,
+  },
+  {
+    id: 12,
+    name: 'Güneş Tapınağı',
+    subtitle: 'Altın sütunlu görkemli güneş vadisi',
+    skyColor: '#fde047',
+    fogColor: '#fef9c3',
+    groundColor: '#f59e0b',
+    pathColor: '#fef3c7',
+    hillColor: '#b45309',
+    roofColor: '#dc2626',
+    treeType: 'sun',
+    treeColor: '#fbbf24',
+    treeAccent: '#f97316',
+    portalColor: '#eab308',
+    enemyTint: '#ea580c',
+    bossName: 'Güneş Anka Boss',
+    bossTint: '#c2410c',
+    enemyScale: 4.55,
+    rewardScale: 4.75,
+  },
+  {
+    id: 13,
+    name: 'Uzay İstasyonu',
+    subtitle: 'Galaksi manzaralı yıldız platformu',
+    skyColor: '#0f172a',
+    fogColor: '#1e293b',
+    groundColor: '#475569',
+    pathColor: '#94a3b8',
+    hillColor: '#334155',
+    roofColor: '#38bdf8',
+    treeType: 'space',
+    treeColor: '#38bdf8',
+    treeAccent: '#f472b6',
+    portalColor: '#22d3ee',
+    enemyTint: '#0ea5e9',
+    bossName: 'Galaksi Robot Boss',
+    bossTint: '#ec4899',
+    enemyScale: 5.05,
+    rewardScale: 5.3,
+  },
+  {
+    id: 14,
+    name: 'Gökkuşağı Şatosu',
+    subtitle: 'Tüm renklerin dans ettiği masal diyarı',
+    skyColor: '#c4b5fd',
+    fogColor: '#fae8ff',
+    groundColor: '#a7f3d0',
+    pathColor: '#fef08a',
+    hillColor: '#f9a8d4',
+    roofColor: '#f43f5e',
+    treeType: 'rainbow',
+    treeColor: '#a855f7',
+    treeAccent: '#22d3ee',
+    portalColor: '#f43f5e',
+    enemyTint: '#ec4899',
+    bossName: 'Prizma Ejder',
+    bossTint: '#9333ea',
+    enemyScale: 5.6,
+    rewardScale: 5.9,
+  },
+  {
+    id: 15,
+    name: 'Sonsuz Taç Sarayı',
+    subtitle: 'Büyük final! Bilge Krallığın zirvesi',
+    skyColor: '#fef08a',
+    fogColor: '#fde68a',
+    groundColor: '#e2e8f0',
+    pathColor: '#fbbf24',
+    hillColor: '#cbd5e1',
+    roofColor: '#b91c1c',
+    treeType: 'royal',
+    treeColor: '#eab308',
+    treeAccent: '#b91c1c',
+    portalColor: '#fbbf24',
+    enemyTint: '#b91c1c',
+    bossName: 'Sonsuz Sayı İmparatoru',
+    bossTint: '#991b1b',
+    enemyScale: 6.3,
+    rewardScale: 6.8,
+  },
+];
 
 export interface RpgEnemyTemplate {
   id: string;
@@ -208,12 +599,126 @@ export interface RpgEnemyTemplate {
   kind: EnemyKind;
   isBoss: boolean;
   x: number;
-  y: number;
+  z: number;
+  tint: string;
   baseHp: number;
   baseAtk: number;
   xpReward: number;
   coinReward: number;
   thinkSec: number;
+  worldId: number;
+}
+
+export function getEnemiesForWorld(world: RpgWorldDef): RpgEnemyTemplate[] {
+  const s = world.enemyScale;
+  const r = world.rewardScale;
+  return [
+    {
+      id: `w${world.id}_slime`,
+      name: `Kesir Slime`,
+      kind: 'slime',
+      isBoss: false,
+      x: 2,
+      z: -6.5,
+      tint: world.enemyTint,
+      baseHp: Math.round(58 * s),
+      baseAtk: Math.round(13 * (0.85 + s * 0.15)),
+      xpReward: Math.round(28 * r),
+      coinReward: Math.round(24 * r),
+      thinkSec: Math.max(6.2, 11.2 - world.id * 0.25),
+      worldId: world.id,
+    },
+    {
+      id: `w${world.id}_imp`,
+      name: `Sayı Cini`,
+      kind: 'imp',
+      isBoss: false,
+      x: 6.5,
+      z: 3.5,
+      tint: '#8b5cf6',
+      baseHp: Math.round(68 * s),
+      baseAtk: Math.round(15 * (0.85 + s * 0.15)),
+      xpReward: Math.round(34 * r),
+      coinReward: Math.round(28 * r),
+      thinkSec: Math.max(6, 10.6 - world.id * 0.25),
+      worldId: world.id,
+    },
+    {
+      id: `w${world.id}_bot`,
+      name: `İşlem Botu`,
+      kind: 'bot',
+      isBoss: false,
+      x: 1.5,
+      z: 8.5,
+      tint: '#64748b',
+      baseHp: Math.round(78 * s),
+      baseAtk: Math.round(16 * (0.85 + s * 0.15)),
+      xpReward: Math.round(38 * r),
+      coinReward: Math.round(32 * r),
+      thinkSec: Math.max(5.8, 10.2 - world.id * 0.25),
+      worldId: world.id,
+    },
+    {
+      id: `w${world.id}_golem`,
+      name: `Taş Golem`,
+      kind: 'golem',
+      isBoss: false,
+      x: 9.2,
+      z: -5.2,
+      tint: '#78716c',
+      baseHp: Math.round(92 * s),
+      baseAtk: Math.round(18 * (0.85 + s * 0.15)),
+      xpReward: Math.round(45 * r),
+      coinReward: Math.round(38 * r),
+      thinkSec: Math.max(5.6, 9.8 - world.id * 0.22),
+      worldId: world.id,
+    },
+    {
+      id: `w${world.id}_knight`,
+      name: `Zeka Şövalyesi`,
+      kind: 'knight',
+      isBoss: false,
+      x: 8.8,
+      z: 8.6,
+      tint: '#334155',
+      baseHp: Math.round(102 * s),
+      baseAtk: Math.round(19 * (0.85 + s * 0.15)),
+      xpReward: Math.round(52 * r),
+      coinReward: Math.round(44 * r),
+      thinkSec: Math.max(5.5, 9.5 - world.id * 0.22),
+      worldId: world.id,
+    },
+    {
+      id: `w${world.id}_slime2`,
+      name: `Mini Bölme Slime`,
+      kind: 'slime',
+      isBoss: false,
+      x: -4.2,
+      z: 9.5,
+      tint: world.portalColor,
+      baseHp: Math.round(62 * s),
+      baseAtk: Math.round(14 * (0.85 + s * 0.15)),
+      xpReward: Math.round(31 * r),
+      coinReward: Math.round(26 * r),
+      thinkSec: Math.max(6.2, 11 - world.id * 0.25),
+      worldId: world.id,
+    },
+    {
+      id: `w${world.id}_boss`,
+      name: `${world.bossName} (Boss)`,
+      kind: 'boss',
+      isBoss: true,
+      x: 13.5,
+      z: 0.4,
+      tint: world.bossTint,
+      baseHp: Math.round(150 * s),
+      baseAtk: Math.round(22 * (0.85 + s * 0.16)),
+      xpReward: Math.round(100 * r),
+      coinReward: Math.round(80 * r),
+      thinkSec: Math.max(5.0, 8.8 - world.id * 0.22),
+      worldId: world.id,
+    },
+  ];
 }
 
 export interface RpgQuest {
@@ -232,6 +737,7 @@ export interface RpgQuest {
 export interface RpgHeroSave {
   created: boolean;
   name: string;
+  gender: HeroGender;
   hairStyle: HairStyle;
   hairColor: string;
   outfitColor: string;
@@ -248,6 +754,11 @@ export interface RpgHeroSave {
   unlockedSkills: string[];
   monstersDefeated: number;
   bossesDefeated: number;
+  currentWorld: number;
+  unlockedWorld: number;
+  defeatedBossWorlds: number[];
+  lastX: number;
+  lastZ: number;
   quest: RpgQuest;
 }
 
@@ -261,8 +772,8 @@ export function computeHeroStats(hero: RpgHeroSave): {
   xpBonusPct: number;
   coinBonusPct: number;
 } {
-  let maxHp = 100 + (hero.level - 1) * 18;
-  let atk = 24 + (hero.level - 1) * 5;
+  let maxHp = 100 + (hero.level - 1) * 20;
+  let atk = 24 + (hero.level - 1) * 6;
   let xpBonusPct = 0;
   let coinBonusPct = 0;
 
@@ -281,32 +792,33 @@ export function computeHeroStats(hero: RpgHeroSave): {
   return { maxHp, atk, xpBonusPct, coinBonusPct };
 }
 
-export function buildQuest(chapter: number, unitWord: string): RpgQuest {
+export function buildQuest(chapter: number, unitWord: string, worldName?: string): RpgQuest {
   const isBossStep = chapter % 2 === 0;
+  const where = worldName ? `${worldName} diyarındaki` : 'bu diyardaki';
   if (isBossStep) {
     return {
       chapter,
       targetType: 'boss',
       targetCount: 1,
       progress: 0,
-      title: `Görev ${chapter}: Orman Muhafızı Boss’u`,
-      description: `Bilge Dede diyor ki: "${unitWord} sorularıyla güçlenen Boss’u yen ve özel Yetenek Puanı kazan!"`,
+      title: `Görev ${chapter}: Diyar Boss’unu Yen`,
+      description: `Hoş geldin cesur kahraman! ${where} dev Boss’u ${unitWord} sorularıyla yen. Böylece hem +1 özel Yetenek Puanı kazanacaksın hem de bir sonraki dünyanın portalı açılacak!`,
       xpReward: 95 + chapter * 35,
-      coinReward: 70 + chapter * 25,
+      coinReward: 75 + chapter * 28,
       spReward: 1,
       claimed: false,
     };
   }
-  const need = Math.min(4, 2 + Math.floor(chapter / 2));
+  const need = Math.min(5, 2 + Math.floor(chapter / 2));
   return {
     chapter,
     targetType: 'monster',
     targetCount: need,
     progress: 0,
     title: `Görev ${chapter}: ${need} Canavar Yen`,
-    description: `Bilge Dede diyor ki: "${need} tane ${unitWord} canavarını yen; sonra bana dön ve ödülünü al!"`,
+    description: `Dinle beni küçük bilgin! ${where} ${need} tane canavarı ${unitWord} sorularıyla yenip bana dön. Seni güzel bir ödül bekliyor!`,
     xpReward: 55 + chapter * 25,
-    coinReward: 45 + chapter * 18,
+    coinReward: 45 + chapter * 20,
     spReward: 0,
     claimed: false,
   };

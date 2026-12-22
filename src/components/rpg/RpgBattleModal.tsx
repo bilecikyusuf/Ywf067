@@ -277,6 +277,7 @@ export function RpgBattleModal({
               </div>
             </div>
             <CuteHeroSprite
+              gender={hero.gender}
               hairStyle={hero.hairStyle}
               hairColor={hero.hairColor}
               outfitColor={hero.outfitColor}
@@ -320,7 +321,12 @@ export function RpgBattleModal({
                 </div>
               )}
             </div>
-            <CuteEnemySprite kind={enemy.kind} size={enemy.isBoss ? 112 : 98} hurt={enemyHurt} />
+            <CuteEnemySprite
+              kind={enemy.kind}
+              tint={enemy.tint}
+              size={enemy.isBoss ? 112 : 98}
+              hurt={enemyHurt}
+            />
           </div>
         </div>
 

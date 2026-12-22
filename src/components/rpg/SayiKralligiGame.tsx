@@ -13,6 +13,9 @@ import {
   VolumeX,
   Check,
   Lock,
+  Settings,
+  Compass,
+  RotateCcw,
 } from 'lucide-react';
 import type { GameSettings } from '../../types/game';
 import {
@@ -29,87 +32,28 @@ import {
   HAIR_STYLES,
   OUTFIT_COLORS,
   PLAYER_SKILLS,
+  RPG_WORLDS,
   SHOP_ITEMS,
   buildQuest,
   computeHeroStats,
+  getEnemiesForWorld,
   xpNeededForLevel,
+  type HeroGender,
   type RpgEnemyTemplate,
   type RpgHeroSave,
 } from '../../types/rpg';
-import { loadRpgHero, saveRpgHero } from '../../utils/rpgStorage';
+import { loadRpgHero, resetRpgHero, saveRpgHero } from '../../utils/rpgStorage';
 import { playCorrectSound, playTapSound, playVictorySound } from '../../utils/sound';
-import { CuteEnemySprite, CuteHeroSprite, ShopkeeperSprite, WiseOldManSprite } from './CuteSprite';
+import { CuteHeroSprite } from './CuteSprite';
+import { ElderDialoguePanel } from './ElderDialoguePanel';
+import { PortalModal } from './PortalModal';
 import { RpgBattleModal } from './RpgBattleModal';
+import { SayiKralligiWorld3D, type NearbyTargetInfo } from './world3d/SayiKralligiWorld3D';
 
 interface SayiKralligiGameProps {
   settings: GameSettings;
   onUpdateSettings: (next: GameSettings) => void;
   onBackToLauncher: () => void;
-}
-
-const WORLD_W = 1000;
-const WORLD_H = 580;
-
-const NPC_ELDER = { x: 240, y: 295 };
-const NPC_SHOP = { x: 240, y: 455 };
-
-const BASE_ENEMIES: RpgEnemyTemplate[] = [
-  {
-    id: 'slime_1',
-    name: 'Kesir Slime',
-    kind: 'slime',
-    isBoss: false,
-    x: 560,
-    y: 190,
-    baseHp: 60,
-    baseAtk: 14,
-    xpReward: 28,
-    coinReward: 24,
-    thinkSec: 11,
-  },
-  {
-    id: 'imp_1',
-    name: 'Sayı Cini',
-    kind: 'imp',
-    isBoss: false,
-    x: 680,
-    y: 370,
-    baseHp: 75,
-    baseAtk: 16,
-    xpReward: 34,
-    coinReward: 28,
-    thinkSec: 10,
-  },
-  {
-    id: 'bot_1',
-    name: 'İşlem Botu',
-    kind: 'bot',
-    isBoss: false,
-    x: 560,
-    y: 470,
-    baseHp: 85,
-    baseAtk: 18,
-    xpReward: 40,
-    coinReward: 32,
-    thinkSec: 9.5,
-  },
-  {
-    id: 'boss_1',
-    name: 'Kızıl Ejder Boss',
-    kind: 'boss',
-    isBoss: true,
-    x: 855,
-    y: 290,
-    baseHp: 145,
-    baseAtk: 22,
-    xpReward: 95,
-    coinReward: 75,
-    thinkSec: 8.5,
-  },
-];
-
-function dist(ax: number, ay: number, bx: number, by: number): number {
-  return Math.hypot(ax - bx, ay - by);
 }
 
 export function SayiKralligiGame({
@@ -118,143 +62,91 @@ export function SayiKralligiGame({
   onBackToLauncher,
 }: SayiKralligiGameProps) {
   const [hero, setHero] = useState<RpgHeroSave>(() => loadRpgHero());
+  const heroLatestRef = useRef<RpgHeroSave>(hero);
+  heroLatestRef.current = hero;
+
   const [showCreator, setShowCreator] = useState<boolean>(() => !loadRpgHero().created);
   const [creatorStage, setCreatorStage] = useState<SchoolStage>(() =>
     getStageForGrade(loadRpgHero().grade)
   );
 
-  // Hero position in world coordinates
-  const [pos, setPos] = useState({ x: 370, y: 315 });
-  const [facing, setFacing] = useState<'left' | 'right'>('right');
-  const [walking, setWalking] = useState(false);
-
-  // Modals / Panels
+  // World UI state
+  const [nearbyTarget, setNearbyTarget] = useState<NearbyTargetInfo | null>(null);
   const [activeBattle, setActiveBattle] = useState<RpgEnemyTemplate | null>(null);
   const [questDialogOpen, setQuestDialogOpen] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
   const [skillsOpen, setSkillsOpen] = useState(false);
+  const [portalOpen, setPortalOpen] = useState(false);
+  const [rpgSettingsOpen, setRpgSettingsOpen] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [portalFlashing, setPortalFlashing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
-  // Movement input refs
-  const keysRef = useRef<Set<string>>(new Set());
+  // Virtual joystick refs & knob state
   const joyVecRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [joyKnob, setJoyKnob] = useState({ x: 0, y: 0 });
   const joyCenterRef = useRef<{ x: number; y: number } | null>(null);
-  const posRef = useRef(pos);
-  posRef.current = pos;
+  const [joyKnob, setJoyKnob] = useState({ x: 0, y: 0 });
 
   const updateHero = useCallback((updater: (prev: RpgHeroSave) => RpgHeroSave) => {
     setHero((prev) => {
       const next = updater(prev);
+      heroLatestRef.current = next;
       saveRpgHero(next);
       return next;
     });
   }, []);
 
-  const flashToast = useCallback((msg: string) => {
-    setToast(msg);
-    window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2400);
+  // Auto-save whenever leaving the window or closing the desktop app
+  useEffect(() => {
+    const flushSave = () => {
+      saveRpgHero(heroLatestRef.current);
+    };
+    window.addEventListener('beforeunload', flushSave);
+    window.addEventListener('pagehide', flushSave);
+    return () => {
+      window.removeEventListener('beforeunload', flushSave);
+      window.removeEventListener('pagehide', flushSave);
+      flushSave();
+    };
   }, []);
 
+  const flashToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2800);
+  }, []);
+
+  const currentWorld = useMemo(
+    () => RPG_WORLDS.find((w) => w.id === hero.currentWorld) ?? RPG_WORLDS[0],
+    [hero.currentWorld]
+  );
+
+  const worldEnemies = useMemo(() => getEnemiesForWorld(currentWorld), [currentWorld]);
   const stats = useMemo(() => computeHeroStats(hero), [hero]);
   const xpNeed = xpNeededForLevel(hero.level);
   const unitSummary = formatSelectedUnitsSummary(hero.grade, hero.selectedUnits);
+  const questReady = hero.quest.progress >= hero.quest.targetCount;
 
   const anyModalOpen = Boolean(
-    showCreator || activeBattle || questDialogOpen || shopOpen || skillsOpen
+    showCreator || activeBattle || questDialogOpen || shopOpen || skillsOpen || portalOpen || rpgSettingsOpen
   );
 
-  // Nearby interactable target
-  const nearbyTarget = useMemo(() => {
-    if (dist(pos.x, pos.y, NPC_ELDER.x, NPC_ELDER.y) < 105) {
-      return { kind: 'elder' as const, label: 'Bilge Dede ile Konuş' };
-    }
-    if (dist(pos.x, pos.y, NPC_SHOP.x, NPC_SHOP.y) < 105) {
-      return { kind: 'shop' as const, label: 'Dükkana Gir' };
-    }
-    for (const enemy of BASE_ENEMIES) {
-      if (dist(pos.x, pos.y, enemy.x, enemy.y) < (enemy.isBoss ? 120 : 100)) {
-        return { kind: 'enemy' as const, enemy, label: `${enemy.name} ile Savaş` };
-      }
-    }
-    return null;
-  }, [pos.x, pos.y]);
-
-  const handleInteract = useCallback(() => {
-    if (!nearbyTarget || anyModalOpen) return;
-    playTapSound(settings.soundEnabled);
-    if (nearbyTarget.kind === 'elder') setQuestDialogOpen(true);
-    else if (nearbyTarget.kind === 'shop') setShopOpen(true);
-    else if (nearbyTarget.kind === 'enemy') setActiveBattle(nearbyTarget.enemy);
-  }, [anyModalOpen, nearbyTarget, settings.soundEnabled]);
-
-  // Smooth 60fps movement loop (keyboard + virtual joystick)
-  useEffect(() => {
-    if (anyModalOpen) {
-      setWalking(false);
-      return;
-    }
-    let rafId = 0;
-    let last = performance.now();
-
-    const step = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
-      last = now;
-
-      let vx = joyVecRef.current.x;
-      let vy = joyVecRef.current.y;
-
-      const k = keysRef.current;
-      if (k.has('arrowleft') || k.has('a')) vx -= 1;
-      if (k.has('arrowright') || k.has('d')) vx += 1;
-      if (k.has('arrowup') || k.has('w')) vy -= 1;
-      if (k.has('arrowdown') || k.has('s')) vy += 1;
-
-      const len = Math.hypot(vx, vy);
-      if (len > 0.08) {
-        const nx = vx / Math.max(1, len);
-        const ny = vy / Math.max(1, len);
-        const speed = 235;
-        setFacing(nx < -0.05 ? 'left' : nx > 0.05 ? 'right' : facing);
-        setWalking(true);
-        setPos((prev) => ({
-          x: Math.max(60, Math.min(WORLD_W - 60, prev.x + nx * speed * dt)),
-          y: Math.max(95, Math.min(WORLD_H - 55, prev.y + ny * speed * dt)),
-        }));
-      } else {
-        setWalking(false);
-      }
-
-      rafId = requestAnimationFrame(step);
-    };
-
-    rafId = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(rafId);
-  }, [anyModalOpen, facing]);
-
-  // Keyboard listener
-  useEffect(() => {
-    const onDown = (e: KeyboardEvent) => {
+  const handleSelectTarget = useCallback(
+    (target: NearbyTargetInfo) => {
       if (anyModalOpen) return;
-      const k = e.key.toLowerCase();
-      if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd'].includes(k)) {
-        e.preventDefault();
-        keysRef.current.add(k);
-      } else if (k === 'e' || k === 'enter' || k === ' ') {
-        e.preventDefault();
-        handleInteract();
-      }
-    };
-    const onUp = (e: KeyboardEvent) => {
-      keysRef.current.delete(e.key.toLowerCase());
-    };
-    window.addEventListener('keydown', onDown);
-    window.addEventListener('keyup', onUp);
-    return () => {
-      window.removeEventListener('keydown', onDown);
-      window.removeEventListener('keyup', onUp);
-    };
-  }, [anyModalOpen, handleInteract]);
+      playTapSound(settings.soundEnabled);
+      if (target.kind === 'elder') setQuestDialogOpen(true);
+      else if (target.kind === 'shop') setShopOpen(true);
+      else if (target.kind === 'portal') setPortalOpen(true);
+      else if (target.kind === 'enemy' && target.enemy) setActiveBattle(target.enemy);
+    },
+    [anyModalOpen, settings.soundEnabled]
+  );
+
+  const handlePositionCommit = useCallback((x: number, z: number) => {
+    const next = { ...heroLatestRef.current, lastX: x, lastZ: z };
+    heroLatestRef.current = next;
+    saveRpgHero(next);
+  }, []);
 
   // Virtual Smartboard Joystick handlers
   const handleJoyStart = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -268,7 +160,7 @@ export function SayiKralligiGame({
     if (!joyCenterRef.current) return;
     const dx = cx - joyCenterRef.current.x;
     const dy = cy - joyCenterRef.current.y;
-    const maxR = 42;
+    const maxR = 46;
     const d = Math.hypot(dx, dy);
     const clamped = Math.min(maxR, d);
     const angle = Math.atan2(dy, dx);
@@ -285,7 +177,9 @@ export function SayiKralligiGame({
   };
 
   const handleBattleWin = (rewards: { xp: number; coins: number; sp: number; isBoss: boolean }) => {
+    const foughtWorldId = activeBattle?.worldId ?? hero.currentWorld;
     setActiveBattle(null);
+
     updateHero((prev) => {
       let xp = prev.xp + rewards.xp;
       let level = prev.level;
@@ -295,6 +189,7 @@ export function SayiKralligiGame({
         level += 1;
         leveledUp = true;
       }
+
       const nextQuest = { ...prev.quest };
       if (!nextQuest.claimed) {
         if (nextQuest.targetType === 'boss' && rewards.isBoss) {
@@ -303,13 +198,32 @@ export function SayiKralligiGame({
           nextQuest.progress = Math.min(nextQuest.targetCount, nextQuest.progress + 1);
         }
       }
-      if (leveledUp) {
+
+      let nextUnlocked = prev.unlockedWorld;
+      let nextDefeatedBoss = prev.defeatedBossWorlds;
+      let unlockedNewWorld = false;
+
+      if (rewards.isBoss) {
+        if (!nextDefeatedBoss.includes(foughtWorldId)) {
+          nextDefeatedBoss = [...nextDefeatedBoss, foughtWorldId];
+        }
+        if (foughtWorldId >= nextUnlocked && foughtWorldId < RPG_WORLDS.length) {
+          nextUnlocked = foughtWorldId + 1;
+          unlockedNewWorld = true;
+        }
+      }
+
+      if (unlockedNewWorld) {
+        const nw = RPG_WORLDS.find((w) => w.id === nextUnlocked);
+        flashToast(`Yeni Dünya Açıldı: ${nextUnlocked}. ${nw?.name ?? ''}! Portaldan gidebilirsin!`);
+      } else if (leveledUp) {
         flashToast(`Seviye Atladın! Artık Seviye ${level} oldun!`);
       } else if (rewards.sp > 0) {
         flashToast(`Boss yenildi! +${rewards.sp} Özel Yetenek Puanı kazandın!`);
       } else {
         flashToast(`+${rewards.xp} XP · +${rewards.coins} Altın kazandın!`);
       }
+
       return {
         ...prev,
         level,
@@ -318,6 +232,8 @@ export function SayiKralligiGame({
         skillPoints: prev.skillPoints + rewards.sp,
         monstersDefeated: prev.monstersDefeated + (rewards.isBoss ? 0 : 1),
         bossesDefeated: prev.bossesDefeated + (rewards.isBoss ? 1 : 0),
+        unlockedWorld: nextUnlocked,
+        defeatedBossWorlds: nextDefeatedBoss,
         quest: nextQuest,
       };
     });
@@ -335,17 +251,34 @@ export function SayiKralligiGame({
       }
       const unitWord = formatSelectedUnitsSummary(prev.grade, prev.selectedUnits);
       const nextChapter = prev.quest.chapter + 1;
+      const wName = RPG_WORLDS.find((w) => w.id === prev.currentWorld)?.name;
       return {
         ...prev,
         level,
         xp,
         coins: prev.coins + prev.quest.coinReward,
         skillPoints: prev.skillPoints + prev.quest.spReward,
-        quest: buildQuest(nextChapter, unitWord),
+        quest: buildQuest(nextChapter, unitWord, wName),
       };
     });
     flashToast('Görev ödülü alındı! Bilge Dede yeni görev verdi.');
     setQuestDialogOpen(false);
+  };
+
+  const travelToWorld = (worldId: number) => {
+    if (worldId > hero.unlockedWorld) return;
+    playVictorySound(settings.soundEnabled);
+    setPortalOpen(false);
+    setPortalFlashing(true);
+    window.setTimeout(() => setPortalFlashing(false), 680);
+    updateHero((prev) => ({
+      ...prev,
+      currentWorld: worldId,
+      lastX: -3.5,
+      lastZ: 1.5,
+    }));
+    const w = RPG_WORLDS.find((item) => item.id === worldId);
+    if (w) flashToast(`${w.id}. Dünya: ${w.name} diyarına ışınlandın!`);
   };
 
   const buyOrEquipItem = (itemId: string) => {
@@ -399,10 +332,25 @@ export function SayiKralligiGame({
     });
   };
 
-  const questReady = hero.quest.progress >= hero.quest.targetCount;
+  const handleResetGame = () => {
+    playTapSound(settings.soundEnabled);
+    const fresh = resetRpgHero();
+    heroLatestRef.current = fresh;
+    setHero(fresh);
+    setConfirmReset(false);
+    setRpgSettingsOpen(false);
+    setCreatorStage(getStageForGrade(fresh.grade));
+    setShowCreator(true);
+    flashToast('Oyun sıfırlandı! Yeni karakterini oluştur.');
+  };
+
+  const handleExit = () => {
+    saveRpgHero(heroLatestRef.current);
+    onBackToLauncher();
+  };
 
   // ====================================================
-  // CHARACTER CREATOR (First Visit / Edit Hero)
+  // CHARACTER CREATOR (with Kız / Erkek Gender Picker!)
   // ====================================================
   if (showCreator) {
     const stageDef = SCHOOL_STAGES.find((s) => s.id === creatorStage) ?? SCHOOL_STAGES[2];
@@ -410,17 +358,17 @@ export function SayiKralligiGame({
 
     return (
       <div className="math-board-bg min-h-screen flex flex-col">
-        <header className="w-full border-b border-slate-200 bg-white/90 px-5 sm:px-8 h-16 flex items-center justify-between gap-4">
+        <header className="w-full border-b border-slate-200 bg-white px-5 sm:px-8 h-16 flex items-center justify-between gap-4">
           <button
             type="button"
-            onClick={onBackToLauncher}
+            onClick={handleExit}
             className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-sm font-bold text-slate-700 cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Oyun Merkezi</span>
           </button>
           <span className="font-display text-xl font-extrabold text-slate-900">
-            Sayı Krallığı
+            Sayı Krallığı 3D
           </span>
           <button
             type="button"
@@ -453,21 +401,22 @@ export function SayiKralligiGame({
               {hero.name.trim() || 'Kahraman'}
             </div>
             <CuteHeroSprite
+              gender={hero.gender}
               hairStyle={hero.hairStyle}
               hairColor={hero.hairColor}
               outfitColor={hero.outfitColor}
               equippedOutfit={hero.equippedOutfit}
               equippedHat={hero.equippedHat}
               equippedWeapon={hero.equippedWeapon}
-              size={150}
+              size={165}
             />
             <div className="text-sm font-semibold text-slate-700">
-              {getGradeLabel(hero.grade)} · {unitSummary}
+              {hero.gender === 'girl' ? 'Kız' : 'Erkek'} · {getGradeLabel(hero.grade)} · {unitSummary}
             </div>
             <div className="w-full pt-3 border-t border-emerald-200/80 grid grid-cols-3 gap-2 text-xs font-bold tabular-nums text-slate-700">
               <div>Can: {stats.maxHp}</div>
               <div>Güç: {stats.atk}</div>
-              <div>Sv.{hero.level}</div>
+              <div>Dünya: {hero.unlockedWorld}/15</div>
             </div>
           </div>
 
@@ -475,11 +424,49 @@ export function SayiKralligiGame({
           <div className="lg:col-span-8 rounded-3xl bg-white border border-slate-200 p-6 sm:p-8 flex flex-col gap-6">
             <div>
               <h1 className="font-display text-3xl font-extrabold text-slate-900">
-                Karakterini Oluştur
+                3D Karakterini Oluştur
               </h1>
               <p className="mt-1 text-sm text-slate-600">
-                İsmini, saç modelini, rengini ve çalışacağın sınıf ile üniteleri seç.
+                Kız veya erkek karakterini seç; ismini, saçını, rengini ve sınıfını belirle.
               </p>
+            </div>
+
+            {/* Gender Picker */}
+            <div className="flex flex-col gap-2">
+              <span className="text-sm font-bold text-slate-900">Karakter Türü</span>
+              <div className="grid grid-cols-2 gap-3">
+                {(
+                  [
+                    { id: 'girl', label: 'Kız Kahraman', color: 'border-rose-600 bg-rose-50 text-rose-950' },
+                    { id: 'boy', label: 'Erkek Kahraman', color: 'border-blue-700 bg-blue-50 text-blue-950' },
+                  ] as { id: HeroGender; label: string; color: string }[]
+                ).map((g) => (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => {
+                      playTapSound(settings.soundEnabled);
+                      updateHero((prev) => ({
+                        ...prev,
+                        gender: g.id,
+                        hairStyle:
+                          g.id === 'girl' && prev.hairStyle === 'short'
+                            ? 'long'
+                            : g.id === 'boy' && (prev.hairStyle === 'buns' || prev.hairStyle === 'ponytail')
+                            ? 'short'
+                            : prev.hairStyle,
+                      }));
+                    }}
+                    className={`tactile-key py-3.5 px-4 rounded-2xl border-2 font-display text-base font-extrabold cursor-pointer ${
+                      hero.gender === g.id
+                        ? g.color
+                        : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                    }`}
+                  >
+                    {g.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <label className="flex flex-col gap-1.5">
@@ -489,7 +476,7 @@ export function SayiKralligiGame({
                 maxLength={18}
                 value={hero.name}
                 onChange={(e) => updateHero((prev) => ({ ...prev, name: e.target.value }))}
-                placeholder="Örn: Yusuf"
+                placeholder="Örn: Yusuf veya Elif"
                 className="h-12 rounded-xl border-2 border-slate-200 px-4 text-base font-bold text-slate-900 focus:outline-none focus:border-blue-700"
               />
             </label>
@@ -534,7 +521,7 @@ export function SayiKralligiGame({
               </div>
 
               <div className="flex flex-col gap-2">
-                <span className="text-sm font-bold text-slate-900">Başlangıç Kıyafet Rengi</span>
+                <span className="text-sm font-bold text-slate-900">Kıyafet Rengi</span>
                 <div className="flex flex-wrap gap-2">
                   {OUTFIT_COLORS.map((c) => (
                     <button
@@ -552,7 +539,7 @@ export function SayiKralligiGame({
               </div>
             </div>
 
-            {/* School Stage & Grade Picker (Anaokulu, 1–12) */}
+            {/* School Stage & Grade Picker */}
             <div className="flex flex-col gap-3 pt-2 border-t border-slate-200">
               <span className="text-sm font-bold text-slate-900">Kademe ve Sınıf</span>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -593,7 +580,7 @@ export function SayiKralligiGame({
               </div>
             </div>
 
-            {/* Custom Multi-Unit Selection */}
+            {/* Multi-Unit Selection */}
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between">
                 <span className="text-sm font-bold text-slate-900">
@@ -643,13 +630,17 @@ export function SayiKralligiGame({
                   name: prev.name.trim() || 'Kahraman',
                   quest: prev.created
                     ? prev.quest
-                    : buildQuest(1, formatSelectedUnitsSummary(prev.grade, prev.selectedUnits)),
+                    : buildQuest(
+                        1,
+                        formatSelectedUnitsSummary(prev.grade, prev.selectedUnits),
+                        RPG_WORLDS[0].name
+                      ),
                 }));
                 setShowCreator(false);
               }}
               className="tactile-key w-full py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 border-b-4 border-emerald-800 text-white font-display text-xl font-extrabold cursor-pointer"
             >
-              Maceraya Başla
+              3D Dünyaya Gir
             </button>
           </div>
         </main>
@@ -658,26 +649,53 @@ export function SayiKralligiGame({
   }
 
   // ====================================================
-  // PLAYABLE 2D STORYBOOK WORLD
+  // FULLSCREEN 3D WORLD
   // ====================================================
   return (
-    <div className="min-h-screen flex flex-col bg-emerald-100 text-slate-900 select-none">
-      {/* Compact RPG Top HUD */}
-      <header className="w-full bg-white border-b border-slate-200 px-3 sm:px-6 h-16 flex items-center justify-between gap-3 shrink-0 z-20">
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+    <div className="fixed inset-0 h-screen w-screen overflow-hidden select-none bg-sky-200">
+      {/* 100% Full-Viewport 3D Three.js Scene */}
+      <SayiKralligiWorld3D
+        hero={hero}
+        world={currentWorld}
+        enemies={worldEnemies}
+        questReady={questReady}
+        talkingToElder={questDialogOpen}
+        paused={anyModalOpen}
+        joyVecRef={joyVecRef}
+        onNearbyChange={setNearbyTarget}
+        onSelectTarget={handleSelectTarget}
+        onPositionCommit={handlePositionCommit}
+      />
+
+      {/* Portal Warp Flash */}
+      {portalFlashing && (
+        <div
+          className="animate-portal-flash pointer-events-none fixed inset-0 z-40"
+          style={{
+            background: `radial-gradient(circle, #ffffff 0%, ${currentWorld.portalColor} 55%, transparent 80%)`,
+          }}
+        />
+      )}
+
+      {/* Slim Floating Top Bar (zero backdrop-filter over WebGL!) */}
+      <header className="fixed top-0 inset-x-0 z-20 px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2 pointer-events-none">
+        {/* Left: Exit & Hero Stats */}
+        <div className="pointer-events-auto flex items-center gap-2 sm:gap-3 rounded-2xl bg-white/95 border border-slate-200 shadow-md px-2.5 sm:px-3.5 py-2 min-w-0">
           <button
             type="button"
-            onClick={onBackToLauncher}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs sm:text-sm font-bold text-slate-700 cursor-pointer shrink-0"
+            onClick={handleExit}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs sm:text-sm font-bold text-slate-700 cursor-pointer shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span className="hidden sm:inline">Oyun Merkezi</span>
+            <span className="hidden md:inline">Oyun Merkezi</span>
           </button>
 
-          <div className="flex items-center gap-3 text-xs sm:text-sm font-bold tabular-nums min-w-0">
-            <span className="font-display text-base text-slate-900 truncate">{hero.name}</span>
+          <div className="flex items-center gap-2 sm:gap-3 text-xs sm:text-sm font-bold tabular-nums min-w-0">
+            <span className="font-display text-sm sm:text-base text-slate-900 truncate max-w-[90px] sm:max-w-[140px]">
+              {hero.name}
+            </span>
             <span className="text-blue-800 whitespace-nowrap">Sv.{hero.level}</span>
-            <div className="hidden md:flex items-center gap-1.5">
+            <div className="hidden lg:flex items-center gap-1.5">
               <div className="w-20 h-2.5 rounded-full bg-slate-200 overflow-hidden">
                 <div
                   className="h-full bg-blue-600 transition-all"
@@ -699,11 +717,32 @@ export function SayiKralligiGame({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        {/* Center: Active World Indicator (clickable -> 15 World Portal!) */}
+        <button
+          type="button"
+          onClick={() => setPortalOpen(true)}
+          className="pointer-events-auto hidden md:inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-sky-600 hover:bg-sky-700 border-2 border-white text-white text-xs sm:text-sm font-extrabold shadow-md cursor-pointer whitespace-nowrap"
+        >
+          <Compass className="w-4 h-4" />
+          <span>
+            {currentWorld.id}/15 · {currentWorld.name}
+          </span>
+        </button>
+
+        {/* Right: Quick Action Buttons */}
+        <div className="pointer-events-auto flex items-center gap-1.5 rounded-2xl bg-white/95 border border-slate-200 shadow-md p-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setPortalOpen(true)}
+            className="md:hidden flex items-center justify-center w-9 h-9 rounded-xl bg-sky-50 border border-sky-300 text-sky-800 cursor-pointer"
+            title="Dünya Portalı"
+          >
+            <Compass className="w-4 h-4" />
+          </button>
           <button
             type="button"
             onClick={() => setShopOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-xs sm:text-sm font-bold text-amber-900 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-xs sm:text-sm font-bold text-amber-900 cursor-pointer"
           >
             <ShoppingBag className="w-4 h-4" />
             <span className="hidden sm:inline">Dükkan</span>
@@ -711,7 +750,7 @@ export function SayiKralligiGame({
           <button
             type="button"
             onClick={() => setSkillsOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-purple-50 hover:bg-purple-100 border border-purple-300 text-xs sm:text-sm font-bold text-purple-900 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-purple-50 hover:bg-purple-100 border border-purple-300 text-xs sm:text-sm font-bold text-purple-900 cursor-pointer"
           >
             <Sparkles className="w-4 h-4" />
             <span className="hidden sm:inline">Yetenek</span>
@@ -722,306 +761,137 @@ export function SayiKralligiGame({
               setCreatorStage(getStageForGrade(hero.grade));
               setShowCreator(true);
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs sm:text-sm font-bold text-slate-700 cursor-pointer"
+            className="flex items-center justify-center w-9 h-9 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 cursor-pointer"
             title="Karakter & Sınıf"
           >
             <User className="w-4 h-4" />
           </button>
           <button
             type="button"
-            onClick={() => onUpdateSettings({ ...settings, soundEnabled: !settings.soundEnabled })}
-            className="flex items-center justify-center w-9 h-9 rounded-xl border border-slate-200 text-slate-700 cursor-pointer"
+            onClick={() => {
+              setConfirmReset(false);
+              setRpgSettingsOpen(true);
+            }}
+            className="flex items-center justify-center w-9 h-9 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 cursor-pointer"
+            title="Ayarlar & Sıfırla"
           >
-            {settings.soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4 text-slate-400" />}
+            <Settings className="w-4 h-4" />
           </button>
         </div>
       </header>
 
-      {/* Main 2D Storybook Map */}
-      <div className="relative flex-1 overflow-hidden flex items-center justify-center p-2 sm:p-4">
-        <div
-          className="relative w-full max-w-[1000px] aspect-[1000/580] rounded-3xl overflow-hidden border-4 border-emerald-800/30 shadow-xl"
-          style={{
-            background:
-              'linear-gradient(180deg, #bae6fd 0%, #dbeafe 16%, #a7f3d0 17%, #86efac 58%, #4ade80 100%)',
-          }}
+      {/* Compact Quest Tracker Chip (Top-Right below header) */}
+      {!questDialogOpen && (
+        <button
+          type="button"
+          onClick={() => setQuestDialogOpen(true)}
+          className={`fixed top-18 right-3 sm:right-5 z-20 text-left rounded-2xl border-2 px-3.5 py-2 max-w-[255px] shadow-md cursor-pointer ${
+            questReady
+              ? 'bg-amber-50 border-amber-500 text-amber-950'
+              : 'bg-white/95 border-slate-200 text-slate-900'
+          }`}
         >
-          {/* Cobblestone Path */}
-          <svg
-            viewBox={`0 0 ${WORLD_W} ${WORLD_H}`}
-            className="absolute inset-0 w-full h-full pointer-events-none"
-            aria-hidden="true"
-          >
-            {/* Hills */}
-            <ellipse cx="180" cy="120" rx="220" ry="70" fill="#6ee7b7" opacity="0.7" />
-            <ellipse cx="820" cy="110" rx="260" ry="75" fill="#6ee7b7" opacity="0.7" />
-            {/* Cozy path connecting village to monsters & Boss */}
-            <path
-              d="M 240 455 Q 240 360 240 300 Q 380 300 500 280 Q 640 260 855 290"
-              stroke="#fde68a"
-              strokeWidth="54"
-              fill="none"
-              strokeLinecap="round"
-            />
-            <path
-              d="M 520 275 Q 560 190 560 190 M 540 285 Q 640 350 680 370 M 520 300 Q 540 410 560 470"
-              stroke="#fde68a"
-              strokeWidth="42"
-              fill="none"
-              strokeLinecap="round"
-            />
-            {/* Village Cottage */}
-            <g transform="translate(80, 120)">
-              <rect x="0" y="50" width="120" height="75" rx="8" fill="#fef3c7" stroke="#78350f" strokeWidth="3" />
-              <path d="M-12 56 L60 4 L132 56 Z" fill="#dc2626" stroke="#7f1d1d" strokeWidth="3" strokeLinejoin="round" />
-              <rect x="46" y="82" width="28" height="43" rx="4" fill="#92400e" />
-              <rect x="14" y="70" width="22" height="22" rx="4" fill="#7dd3fc" stroke="#78350f" strokeWidth="2.5" />
-              <rect x="84" y="70" width="22" height="22" rx="4" fill="#7dd3fc" stroke="#78350f" strokeWidth="2.5" />
-            </g>
-            {/* Shop Awning */}
-            <g transform="translate(85, 370)">
-              <rect x="0" y="34" width="108" height="58" rx="6" fill="#fef9c3" stroke="#92400e" strokeWidth="2.5" />
-              <path d="M-8 38 L8 14 L100 14 L116 38 Z" fill="#f59e0b" stroke="#92400e" strokeWidth="2.5" />
-            </g>
-            {/* Pine Trees */}
-            {[
-              [420, 115],
-              [720, 125],
-              [930, 140],
-              [410, 505],
-              [770, 505],
-              [930, 470],
-            ].map(([tx, ty], i) => (
-              <g key={i} transform={`translate(${tx}, ${ty})`}>
-                <rect x="-7" y="16" width="14" height="24" rx="3" fill="#78350f" />
-                <polygon points="0,-36 -28,8 28,8" fill="#15803d" stroke="#14532d" strokeWidth="2" />
-                <polygon points="0,-16 -32,20 32,20" fill="#16a34a" stroke="#14532d" strokeWidth="2" />
-              </g>
-            ))}
-            {/* Cute Flowers */}
-            {[
-              [340, 210],
-              [470, 390],
-              [650, 210],
-              [790, 430],
-              [320, 470],
-            ].map(([fx, fy], i) => (
-              <g key={i} transform={`translate(${fx}, ${fy})`}>
-                <circle r="7" fill={i % 2 === 0 ? '#fef08a' : '#f9a8d4'} />
-                <circle r="3" fill="#f97316" />
-              </g>
-            ))}
-          </svg>
+          <div className="flex items-center gap-1.5 text-xs font-extrabold">
+            <ScrollText className="w-3.5 h-3.5 text-blue-700 shrink-0" />
+            <span className="truncate">{hero.quest.title}</span>
+          </div>
+          <div className="mt-0.5 text-[11px] font-semibold text-slate-600 tabular-nums">
+            {questReady
+              ? 'Tamamlandı! Bilge Dede’ye git!'
+              : `${hero.quest.progress}/${hero.quest.targetCount} · ${getGradeLabel(hero.grade)}`}
+          </div>
+        </button>
+      )}
 
-          {/* Quest Tracker Card (Top Right of Map) */}
+      {/* Toast Notification */}
+      {toast && (
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-xl bg-slate-900 text-white text-xs sm:text-sm font-bold shadow-lg whitespace-nowrap">
+          {toast}
+        </div>
+      )}
+
+      {/* Smartboard Virtual Joystick (ONLY in touch mode and when no modal open) */}
+      {settings.inputMode === 'touch' && !anyModalOpen && (
+        <div
+          onPointerDown={handleJoyStart}
+          onPointerMove={(e) => {
+            if (joyCenterRef.current) updateJoy(e.clientX, e.clientY);
+          }}
+          onPointerUp={handleJoyEnd}
+          onPointerCancel={handleJoyEnd}
+          className="smartboard-surface fixed bottom-5 left-5 z-20 w-32 h-32 rounded-full bg-white/80 border-4 border-slate-800/35 flex items-center justify-center shadow-xl touch-none"
+          aria-label="Yön joystick"
+        >
+          <div
+            className="w-14 h-14 rounded-full bg-blue-700 border-2 border-white shadow-md transition-transform duration-75"
+            style={{ transform: `translate(${joyKnob.x}px, ${joyKnob.y}px)` }}
+          />
+        </div>
+      )}
+
+      {/* Interact Button / Desktop Controls Hint */}
+      {!anyModalOpen &&
+        (settings.inputMode === 'touch' ? (
           <button
             type="button"
-            onClick={() => setQuestDialogOpen(true)}
-            className={`absolute top-3 right-3 z-10 text-left rounded-2xl border-2 px-3.5 py-2.5 max-w-[260px] shadow-md cursor-pointer ${
-              questReady
-                ? 'bg-amber-50 border-amber-500 text-amber-950'
-                : 'bg-white/95 border-slate-200 text-slate-900'
+            disabled={!nearbyTarget}
+            onClick={() => nearbyTarget && handleSelectTarget(nearbyTarget)}
+            className={`tactile-key fixed bottom-6 right-6 z-20 px-6 py-4 rounded-2xl border-b-4 font-display text-base sm:text-lg font-extrabold shadow-xl cursor-pointer ${
+              nearbyTarget
+                ? 'bg-amber-500 hover:bg-amber-600 border-amber-700 text-white'
+                : 'bg-white/85 border-slate-300 text-slate-400 cursor-default'
             }`}
           >
-            <div className="flex items-center gap-1.5 text-xs font-extrabold">
-              <ScrollText className="w-3.5 h-3.5 text-blue-700 shrink-0" />
-              <span className="truncate">{hero.quest.title}</span>
-            </div>
-            <div className="mt-0.5 text-[11px] font-semibold text-slate-600 tabular-nums">
-              {questReady
-                ? 'Tamamlandı! Bilge Dede’ye git!'
-                : `İlerleme: ${hero.quest.progress}/${hero.quest.targetCount} · ${getGradeLabel(hero.grade)}`}
-            </div>
+            {nearbyTarget ? nearbyTarget.label : 'Yaklaş ve Dokun'}
           </button>
-
-          {/* Bilge Dede (NPC) */}
-          <button
-            type="button"
-            onClick={() => setQuestDialogOpen(true)}
-            className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer focus:outline-none"
-            style={{
-              left: `${(NPC_ELDER.x / WORLD_W) * 100}%`,
-              top: `${(NPC_ELDER.y / WORLD_H) * 100}%`,
-            }}
-          >
-            <span className="mb-0.5 px-2 py-0.5 rounded-lg bg-white/95 border border-blue-200 text-[11px] font-extrabold text-blue-900 shadow-xs whitespace-nowrap">
-              Bilge Dede {questReady ? '(!)' : '(?)'}
-            </span>
-            <WiseOldManSprite size={76} />
-          </button>
-
-          {/* Shopkeeper NPC */}
-          <button
-            type="button"
-            onClick={() => setShopOpen(true)}
-            className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer focus:outline-none"
-            style={{
-              left: `${(NPC_SHOP.x / WORLD_W) * 100}%`,
-              top: `${(NPC_SHOP.y / WORLD_H) * 100}%`,
-            }}
-          >
-            <span className="mb-0.5 px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-300 text-[11px] font-extrabold text-amber-900 shadow-xs whitespace-nowrap">
-              Dükkan
-            </span>
-            <ShopkeeperSprite size={70} />
-          </button>
-
-          {/* Enemies & Boss */}
-          {BASE_ENEMIES.map((enemy) => (
-            <button
-              key={enemy.id}
-              type="button"
-              onClick={() => setActiveBattle(enemy)}
-              className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer hover:scale-105 transition-transform focus:outline-none"
-              style={{
-                left: `${(enemy.x / WORLD_W) * 100}%`,
-                top: `${(enemy.y / WORLD_H) * 100}%`,
-              }}
-            >
-              <span
-                className={`mb-0.5 px-2 py-0.5 rounded-lg text-[11px] font-extrabold shadow-xs whitespace-nowrap ${
-                  enemy.isBoss
-                    ? 'bg-red-700 text-white'
-                    : 'bg-white/95 border border-slate-200 text-slate-800'
-                }`}
-              >
-                {enemy.name}
-              </span>
-              <CuteEnemySprite kind={enemy.kind} size={enemy.isBoss ? 96 : 68} />
-            </button>
-          ))}
-
-          {/* Player Hero */}
-          <div
-            className="absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none z-10 flex flex-col items-center"
-            style={{
-              left: `${(pos.x / WORLD_W) * 100}%`,
-              top: `${(pos.y / WORLD_H) * 100}%`,
-            }}
-          >
-            <span className="px-2 py-0.5 rounded-md bg-slate-900/80 text-white text-[10px] font-bold mb-0.5 whitespace-nowrap">
-              {hero.name}
-            </span>
-            <CuteHeroSprite
-              hairStyle={hero.hairStyle}
-              hairColor={hero.hairColor}
-              outfitColor={hero.outfitColor}
-              equippedOutfit={hero.equippedOutfit}
-              equippedHat={hero.equippedHat}
-              equippedWeapon={hero.equippedWeapon}
-              size={76}
-              facing={facing}
-              walking={walking}
-            />
+        ) : (
+          <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-20 px-4 py-2 rounded-xl bg-white/95 border border-slate-200 shadow-md text-xs font-semibold text-slate-700 whitespace-nowrap">
+            {nearbyTarget
+              ? `[E / Space] ${nearbyTarget.label}`
+              : 'WASD / Ok tuşlarıyla yürü · Karakterlere veya portala doğrudan tıklayabilirsin'}
           </div>
+        ))}
 
-          {/* Toast */}
-          {toast && (
-            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 px-4 py-2 rounded-xl bg-slate-900 text-white text-xs sm:text-sm font-bold shadow-lg whitespace-nowrap">
-              {toast}
-            </div>
-          )}
+      {/* Animated Bilge Dede Dialogue Panel */}
+      <ElderDialoguePanel
+        open={questDialogOpen}
+        heroName={hero.name}
+        worldName={currentWorld.name}
+        quest={hero.quest}
+        questReady={questReady}
+        onClaim={claimQuest}
+        onClose={() => setQuestDialogOpen(false)}
+      />
 
-          {/* Smartboard Virtual Joystick (ONLY in touch mode) */}
-          {settings.inputMode === 'touch' && (
-            <div
-              onPointerDown={handleJoyStart}
-              onPointerMove={(e) => {
-                if (joyCenterRef.current) updateJoy(e.clientX, e.clientY);
-              }}
-              onPointerUp={handleJoyEnd}
-              onPointerCancel={handleJoyEnd}
-              className="smartboard-surface absolute bottom-4 left-4 z-20 w-28 h-28 rounded-full bg-white/70 border-4 border-slate-700/35 flex items-center justify-center shadow-lg touch-none"
-              aria-label="Yön joystick"
-            >
-              <div
-                className="w-12 h-12 rounded-full bg-blue-700/90 border-2 border-white shadow-md transition-transform duration-75"
-                style={{ transform: `translate(${joyKnob.x}px, ${joyKnob.y}px)` }}
-              />
-            </div>
-          )}
+      {/* 15-World Portal Modal */}
+      <PortalModal
+        open={portalOpen}
+        currentWorld={hero.currentWorld}
+        unlockedWorld={hero.unlockedWorld}
+        defeatedBossWorlds={hero.defeatedBossWorlds}
+        onSelectWorld={travelToWorld}
+        onClose={() => setPortalOpen(false)}
+      />
 
-          {/* Smartboard Interact Button / Keyboard Hint */}
-          {settings.inputMode === 'touch' ? (
-            <button
-              type="button"
-              disabled={!nearbyTarget}
-              onClick={handleInteract}
-              className={`tactile-key absolute bottom-5 right-5 z-20 px-6 py-4 rounded-2xl border-b-4 font-display text-base font-extrabold shadow-lg cursor-pointer ${
-                nearbyTarget
-                  ? 'bg-amber-500 hover:bg-amber-600 border-amber-700 text-white'
-                  : 'bg-white/70 border-slate-300 text-slate-400 cursor-default'
-              }`}
-            >
-              {nearbyTarget ? nearbyTarget.label : 'Yaklaş ve Dokun'}
-            </button>
-          ) : (
-            <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 px-3.5 py-1.5 rounded-xl bg-white/90 border border-slate-200 text-xs font-semibold text-slate-700 whitespace-nowrap">
-              {nearbyTarget
-                ? `[E / Space] ${nearbyTarget.label}`
-                : 'WASD / Ok tuşları ile yürü · Karakterlere tıklayınca da açılır'}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Bilge Dede Quest Modal */}
-      {questDialogOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4"
-          onClick={() => setQuestDialogOpen(false)}
-        >
-          <div
-            className="animate-pop-in w-full max-w-md rounded-3xl bg-white border border-slate-200 p-7 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center gap-4">
-              <WiseOldManSprite size={68} />
-              <div>
-                <div className="text-xs font-bold text-blue-700">Bilge Dede</div>
-                <h2 className="font-display text-2xl font-extrabold text-slate-900">
-                  {hero.quest.title}
-                </h2>
-              </div>
-            </div>
-            <p className="mt-4 text-sm text-slate-700 leading-relaxed">{hero.quest.description}</p>
-            <div className="mt-4 rounded-xl bg-slate-50 border border-slate-200 p-3.5 flex items-center justify-between text-xs sm:text-sm font-bold tabular-nums">
-              <span>İlerleme: {hero.quest.progress} / {hero.quest.targetCount}</span>
-              <span className="text-amber-700">
-                +{hero.quest.xpReward} XP · +{hero.quest.coinReward} Altın
-                {hero.quest.spReward > 0 ? ` · +${hero.quest.spReward} YP` : ''}
-              </span>
-            </div>
-            <div className="mt-6 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setQuestDialogOpen(false)}
-                className="px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-bold text-slate-700 cursor-pointer"
-              >
-                Kapat
-              </button>
-              {questReady && (
-                <button
-                  type="button"
-                  onClick={claimQuest}
-                  className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold cursor-pointer"
-                >
-                  Ödülü Al
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
+      {/* Battle Modal */}
+      {activeBattle && (
+        <RpgBattleModal
+          hero={hero}
+          enemy={activeBattle}
+          settings={settings}
+          onWin={handleBattleWin}
+          onClose={() => setActiveBattle(null)}
+        />
       )}
 
       {/* Shop Modal */}
       {shopOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4"
           onClick={() => setShopOpen(false)}
         >
           <div
-            className="animate-pop-in w-full max-w-2xl max-h-[88vh] overflow-y-auto rounded-3xl bg-white border border-slate-200 p-6 sm:p-7 shadow-xl"
+            className="animate-pop-in w-full max-w-2xl max-h-[88vh] overflow-y-auto rounded-3xl bg-white border border-slate-200 p-6 sm:p-7 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-200">
@@ -1030,7 +900,7 @@ export function SayiKralligiGame({
                   Kıyafet ve Ekipman Dükkanı
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-600">
-                  Can, XP ve altın kazancını artıran eşyaları altınla al.
+                  Aldığın her eşya 3D karakterinin üzerinde görünür ve güç kazandırır.
                 </p>
               </div>
               <div className="flex items-center gap-3">
@@ -1100,11 +970,11 @@ export function SayiKralligiGame({
       {/* Skill Tree Modal */}
       {skillsOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4"
           onClick={() => setSkillsOpen(false)}
         >
           <div
-            className="animate-pop-in w-full max-w-xl max-h-[88vh] overflow-y-auto rounded-3xl bg-white border border-slate-200 p-6 sm:p-7 shadow-xl"
+            className="animate-pop-in w-full max-w-xl max-h-[88vh] overflow-y-auto rounded-3xl bg-white border border-slate-200 p-6 sm:p-7 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-200">
@@ -1142,13 +1012,14 @@ export function SayiKralligiGame({
                     }`}
                   >
                     <div>
-                      <div className="font-display font-bold text-base text-slate-900">
-                        {sk.name}
+                      <div className="flex items-center gap-2 font-display font-bold text-base text-slate-900">
+                        <span className="w-3.5 h-3.5 rounded-full" style={{ backgroundColor: sk.color }} />
+                        <span>{sk.name}</span>
                       </div>
-                      <div className="text-xs text-slate-600 mt-0.5">{sk.description}</div>
+                      <p className="mt-0.5 text-xs text-slate-600">{sk.description}</p>
                     </div>
                     {unlocked ? (
-                      <span className="inline-flex items-center gap-1 text-xs font-extrabold text-emerald-700 whitespace-nowrap">
+                      <span className="inline-flex items-center gap-1 text-xs font-extrabold text-emerald-700 shrink-0">
                         <Check className="w-4 h-4" />
                         Açık
                       </span>
@@ -1156,10 +1027,10 @@ export function SayiKralligiGame({
                       <button
                         type="button"
                         onClick={() => unlockSkill(sk.id)}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-purple-700 hover:bg-purple-800 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-purple-700 hover:bg-purple-800 text-white text-xs font-bold cursor-pointer shrink-0"
                       >
                         <Lock className="w-3.5 h-3.5" />
-                        <span>{sk.costSp} YP · Aç</span>
+                        {sk.costSp} YP ile Aç
                       </button>
                     )}
                   </div>
@@ -1170,15 +1041,115 @@ export function SayiKralligiGame({
         </div>
       )}
 
-      {/* Real-time First-to-Answer Battle Modal */}
-      {activeBattle && (
-        <RpgBattleModal
-          hero={hero}
-          enemy={activeBattle}
-          settings={settings}
-          onWin={handleBattleWin}
-          onClose={() => setActiveBattle(null)}
-        />
+      {/* In-Game Settings & Safe Reset Modal */}
+      {rpgSettingsOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4"
+          onClick={() => setRpgSettingsOpen(false)}
+        >
+          <div
+            className="animate-pop-in w-full max-w-md rounded-3xl bg-white border border-slate-200 p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-200">
+              <h2 className="font-display text-2xl font-extrabold text-slate-900">
+                Oyun Ayarları
+              </h2>
+              <button
+                type="button"
+                onClick={() => setRpgSettingsOpen(false)}
+                className="w-9 h-9 rounded-xl border border-slate-200 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="mt-5 flex flex-col gap-3">
+              {/* Control Mode Toggle */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => onUpdateSettings({ ...settings, inputMode: 'touch' })}
+                  className={`flex items-center justify-center gap-2 py-3 rounded-xl border-2 text-sm font-bold cursor-pointer ${
+                    settings.inputMode === 'touch'
+                      ? 'border-blue-700 bg-blue-50 text-blue-950'
+                      : 'border-slate-200 text-slate-700'
+                  }`}
+                >
+                  <Hand className="w-4 h-4" />
+                  <span>Akıllı Tahta</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onUpdateSettings({ ...settings, inputMode: 'desktop' })}
+                  className={`flex items-center justify-center gap-2 py-3 rounded-xl border-2 text-sm font-bold cursor-pointer ${
+                    settings.inputMode === 'desktop'
+                      ? 'border-blue-700 bg-blue-50 text-blue-950'
+                      : 'border-slate-200 text-slate-700'
+                  }`}
+                >
+                  <Keyboard className="w-4 h-4" />
+                  <span>Klavye</span>
+                </button>
+              </div>
+
+              {/* Sound Toggle */}
+              <button
+                type="button"
+                onClick={() => onUpdateSettings({ ...settings, soundEnabled: !settings.soundEnabled })}
+                className="flex items-center justify-between rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-800 hover:bg-slate-50 cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-2">
+                  {settings.soundEnabled ? <Volume2 className="w-4 h-4 text-blue-700" /> : <VolumeX className="w-4 h-4 text-slate-400" />}
+                  Ses Efektleri
+                </span>
+                <span className={settings.soundEnabled ? 'text-emerald-700' : 'text-slate-500'}>
+                  {settings.soundEnabled ? 'Açık' : 'Kapalı'}
+                </span>
+              </button>
+
+              <p className="text-xs text-slate-500 leading-relaxed pt-1">
+                İlerlemen, seviyen, altınların, açtığın dünyalar ve karakter konumun oyundan çıktığında otomatik olarak kaydedilir.
+              </p>
+
+              {/* Safe Two-Step Reset */}
+              <div className="pt-3 border-t border-slate-200">
+                {!confirmReset ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmReset(true)}
+                    className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl border-2 border-red-200 bg-red-50 hover:bg-red-100 text-red-800 text-sm font-bold cursor-pointer"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    <span>Oyunu Sıfırla</span>
+                  </button>
+                ) : (
+                  <div className="rounded-xl bg-red-50 border-2 border-red-400 p-3.5 flex flex-col gap-2.5">
+                    <div className="text-xs font-bold text-red-900">
+                      Tüm ilerleme, altın ve açılan dünyalar silinecek. Emin misin?
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmReset(false)}
+                        className="flex-1 py-2 rounded-lg bg-white border border-slate-300 text-xs font-bold text-slate-700 cursor-pointer"
+                      >
+                        Vazgeç
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleResetGame}
+                        className="flex-1 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
+                      >
+                        Evet, Sıfırla
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

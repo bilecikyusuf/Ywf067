@@ -1,6 +1,8 @@
-import { X, Hand, Keyboard, Volume2, VolumeX, Type, Grid2X2, Calculator, Users } from 'lucide-react';
+import { useState } from 'react';
+import { X, Hand, Keyboard, Volume2, VolumeX, Type, Grid2X2, Calculator, Users, RotateCcw } from 'lucide-react';
 import type { GameSettings } from '../types/game';
 import { playTapSound } from '../utils/sound';
+import { resetRpgHero } from '../utils/rpgStorage';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface SettingsModalProps {
@@ -11,6 +13,8 @@ interface SettingsModalProps {
 }
 
 export function SettingsModal({ open, settings, onChange, onClose }: SettingsModalProps) {
+  const [confirmRpgReset, setConfirmRpgReset] = useState(false);
+  const [rpgResetDone, setRpgResetDone] = useState(false);
   if (!open) return null;
 
   const update = (patch: Partial<GameSettings>) => {
@@ -265,6 +269,52 @@ export function SettingsModal({ open, settings, onChange, onClose }: SettingsMod
                 {settings.boardLargeText ? 'Açık' : 'Kapalı'}
               </span>
             </button>
+          </div>
+
+          {/* 6. SAYI KRALLIĞI SAVE RESET */}
+          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 flex flex-col gap-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-sm font-bold text-slate-900">Sayı Krallığı 3D Kaydı</div>
+                <div className="text-xs text-slate-600">
+                  Karakter, seviye, altın ve 15 dünya ilerlemen otomatik kaydedilir.
+                </div>
+              </div>
+              {rpgResetDone ? (
+                <span className="text-xs font-extrabold text-emerald-700">Sıfırlandı!</span>
+              ) : !confirmRpgReset ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmRpgReset(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-red-200 bg-white hover:bg-red-50 text-xs font-bold text-red-700 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Kaydı Sıfırla</span>
+                </button>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmRpgReset(false)}
+                    className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-700 cursor-pointer"
+                  >
+                    Vazgeç
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetRpgHero();
+                      setConfirmRpgReset(false);
+                      setRpgResetDone(true);
+                      playTapSound(settings.soundEnabled);
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-xs font-bold text-white cursor-pointer"
+                  >
+                    Evet, Sıfırla
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
