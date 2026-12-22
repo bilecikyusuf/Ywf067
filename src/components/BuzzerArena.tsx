@@ -11,7 +11,7 @@ import {
   type QuestionOption,
   type TeamId,
 } from '../types/game';
-import { generateQuestion } from '../utils/mathGenerator';
+import { generateGradeQuestion } from '../utils/allGradesGenerator';
 import {
   playCorrectSound,
   playTapSound,
@@ -22,6 +22,7 @@ import {
 interface BuzzerArenaProps {
   grade: GradeLevel;
   topic: MathTopic;
+  selectedUnits?: string[];
   difficulty: Difficulty;
   settings: GameSettings;
   isPaused: boolean;
@@ -30,12 +31,12 @@ interface BuzzerArenaProps {
 
 const TOTAL_ROUNDS = 10;
 
-export function BuzzerArena({ grade, topic, difficulty, settings, isPaused, onFinish }: BuzzerArenaProps) {
+export function BuzzerArena({ grade, topic, selectedUnits, difficulty, settings, isPaused, onFinish }: BuzzerArenaProps) {
   const blueName = formatTeamName(settings.teamBlueName, 'Mavi Takım');
   const redName = formatTeamName(settings.teamRedName, 'Kırmızı Takım');
 
   const [round, setRound] = useState(1);
-  const [question, setQuestion] = useState<MathQuestion>(() => generateQuestion(topic, difficulty, false, grade));
+  const [question, setQuestion] = useState<MathQuestion>(() => generateGradeQuestion(grade, selectedUnits, difficulty, false, topic));
   const [activeTeam, setActiveTeam] = useState<TeamId | null>(null);
   const [blockedTeam, setBlockedTeam] = useState<TeamId | null>(null);
   const [blueScore, setBlueScore] = useState(0);
@@ -83,13 +84,13 @@ export function BuzzerArena({ grade, topic, difficulty, settings, isPaused, onFi
       }
       window.setTimeout(() => {
         setRound((r) => r + 1);
-        setQuestion(generateQuestion(topic, difficulty, false, grade));
+        setQuestion(generateGradeQuestion(grade, selectedUnits, difficulty, false, topic));
         setActiveTeam(null);
         setBlockedTeam(null);
         setFeedback(null);
       }, 950);
     },
-    [difficulty, elapsedSec, grade, onFinish, round, settings.soundEnabled, topic]
+    [difficulty, elapsedSec, grade, onFinish, round, selectedUnits, settings.soundEnabled, topic]
   );
 
   const handleBuzz = useCallback(

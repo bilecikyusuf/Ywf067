@@ -5,6 +5,7 @@ import {
   getTopicLabel,
   type HighScoreEntry,
 } from '../types/game';
+import { getGradeLabel } from '../types/curriculum';
 
 interface ScoresModalProps {
   open: boolean;
@@ -78,8 +79,8 @@ export function ScoresModal({ open, scores, onClear, onClose }: ScoresModalProps
                         )}
                       </td>
                       <td className="py-3 pr-3 text-slate-600">
-                        {entry.grade ? `${entry.grade}. Sınıf · ` : ''}
-                        {getTopicLabel(entry.grade ?? 7, entry.topic)} · {DIFFICULTY_LABELS[entry.difficulty]}
+                        {entry.grade !== undefined ? `${getGradeLabel(entry.grade)} · ` : ''}
+                        {entry.unitSummary ?? getTopicLabel(entry.grade ?? 7, entry.topic)} · {DIFFICULTY_LABELS[entry.difficulty]}
                       </td>
                       <td className="py-3 pr-3 text-right font-mono tabular-nums text-slate-700">
                         %{entry.accuracy}

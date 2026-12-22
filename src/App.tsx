@@ -20,11 +20,19 @@ import {
   Keyboard,
   ArrowRight,
   GraduationCap,
+  BookOpenCheck,
 } from 'lucide-react';
+import {
+  GRADE_UNITS,
+  SCHOOL_STAGES,
+  formatSelectedUnitsSummary,
+  getGradeLabel,
+  getStageForGrade,
+  type SchoolStage,
+} from './types/curriculum';
 import {
   DIFFICULTY_LABELS,
   GRADE_INFO,
-  GRADE_LEVELS,
   MODE_LABELS,
   formatTeamName,
   getTopicLabel,
@@ -52,22 +60,25 @@ import { BuzzerArena } from './components/BuzzerArena';
 import { XoxArena } from './components/XoxArena';
 import { SoloArena } from './components/SoloArena';
 import { TrueFalseArena } from './components/TrueFalseArena';
+import { CardTfArena } from './components/CardTfArena';
 import { MatchArena } from './components/MatchArena';
 import { SettingsModal } from './components/SettingsModal';
 import { HelpModal } from './components/HelpModal';
 import { ScoresModal } from './components/ScoresModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { GameLauncher } from './components/GameLauncher';
+import { SayiKralligiGame } from './components/rpg/SayiKralligiGame';
 import type { LauncherGameId } from './types/launcher';
 import heroImage from './assets/images/math_arena_hero_1797873394015.jpg';
 
-const ALL_MODES: GameMode[] = ['tug', 'buzzer', 'xox', 'solo', 'truefalse', 'match'];
-const ALL_TOPICS: MathTopic[] = ['mixed', 'integers', 'rational', 'equations', 'muldiv', 'arithmetic'];
+const ALL_MODES: GameMode[] = ['tug', 'buzzer', 'xox', 'solo', 'truefalse', 'cardtf', 'match'];
 
 export default function App() {
-  // Open in the custom Game Launcher first so the user can pick Sayı Arenası or Game 2
+  // Open in the custom Game Launcher first so the user can pick Sayı Arenası or Sayı Krallığı
   const [screen, setScreen] = useState<GameScreen>('LAUNCHER');
   const [grade, setGrade] = useState<GradeLevel>(() => loadGrade());
+  const [selectedStage, setSelectedStage] = useState<SchoolStage>(() => getStageForGrade(loadGrade()));
+  const [selectedUnits, setSelectedUnits] = useState<string[]>([]);
   const [mode, setMode] = useState<GameMode>('tug');
   const [topic, setTopic] = useState<MathTopic>('mixed');
   const [difficulty, setDifficulty] = useState<Difficulty>('medium');
@@ -84,6 +95,7 @@ export default function App() {
 
   const blueName = formatTeamName(settings.teamBlueName, 'Mavi Takım');
   const redName = formatTeamName(settings.teamRedName, 'Kırmızı Takım');
+  const unitSummary = formatSelectedUnitsSummary(grade, selectedUnits);
 
   const updateSettings = useCallback((next: GameSettings) => {
     setSettings(next);
@@ -92,20 +104,32 @@ export default function App() {
 
   const launchGame = useCallback(
     (id: LauncherGameId) => {
+      playTapSound(settings.soundEnabled);
       if (id === 'sayi-arenasi') {
-        playTapSound(settings.soundEnabled);
+        setSelectedStage(getStageForGrade(grade));
         setScreen('GRADE_SELECT');
+      } else if (id === 'oyun-2') {
+        setScreen('SAYI_KRALLIGI');
       }
     },
-    [settings.soundEnabled]
+    [grade, settings.soundEnabled]
   );
 
   const chooseGrade = (nextGrade: GradeLevel) => {
     playTapSound(settings.soundEnabled);
     setGrade(nextGrade);
+    setSelectedStage(getStageForGrade(nextGrade));
+    setSelectedUnits([]);
     saveGrade(nextGrade);
     setTopic('mixed');
     setScreen('TITLE_MENU');
+  };
+
+  const toggleUnit = (unitId: string) => {
+    playTapSound(settings.soundEnabled);
+    setSelectedUnits((prev) =>
+      prev.includes(unitId) ? prev.filter((u) => u !== unitId) : [...prev, unitId]
+    );
   };
 
   useEffect(() => {
@@ -159,6 +183,7 @@ export default function App() {
         grade: gameResult.grade,
         mode: gameResult.mode,
         topic: gameResult.topic,
+        unitSummary,
         difficulty: gameResult.difficulty,
         score: gameResult.score,
         accuracy,
@@ -173,7 +198,7 @@ export default function App() {
       };
       setScores(saveHighScore(entry));
     },
-    [blueName, redName]
+    [blueName, redName, unitSummary]
   );
 
   const handleClearScores = () => {
@@ -189,6 +214,7 @@ export default function App() {
     xox: Grid3X3,
     solo: Timer,
     truefalse: CheckCircle2,
+    cardtf: BookOpenCheck,
     match: Layers,
   };
 
@@ -209,6 +235,12 @@ export default function App() {
           onOpenScores={() => setScoresOpen(true)}
           onOpenHelp={() => setHelpOpen(true)}
           onToggleFullscreen={toggleFullscreen}
+        />
+      ) : screen === 'SAYI_KRALLIGI' ? (
+        <SayiKralligiGame
+          settings={settings}
+          onUpdateSettings={updateSettings}
+          onBackToLauncher={() => setScreen('LAUNCHER')}
         />
       ) : (
         <>
@@ -269,7 +301,7 @@ export default function App() {
               onClick={() => (screen === 'GRADE_SELECT' ? chooseGrade(grade) : startGame())}
               className="tactile-key px-5 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 border-b-[3px] border-blue-900 text-white text-sm font-bold whitespace-nowrap shrink-0 cursor-pointer"
             >
-              {screen === 'GRADE_SELECT' ? `${grade}. Sınıf ile Devam Et` : 'Oyuna Başla'}
+              {screen === 'GRADE_SELECT' ? `${getGradeLabel(grade)} ile Devam Et` : 'Oyuna Başla'}
             </button>
           </div>
         </header>
@@ -289,11 +321,11 @@ export default function App() {
                 <span className="hidden sm:inline">Ana Menü</span>
               </button>
               <div className="hidden md:flex items-center gap-2 text-sm text-slate-600 truncate">
-                <span className="font-semibold text-blue-800">{grade}. Sınıf</span>
+                <span className="font-semibold text-blue-800">{getGradeLabel(grade)}</span>
                 <span aria-hidden="true">·</span>
                 <span className="font-display font-bold text-slate-900">{MODE_LABELS[mode].title}</span>
                 <span aria-hidden="true">·</span>
-                <span>{getTopicLabel(grade, topic)}</span>
+                <span>{formatSelectedUnitsSummary(grade, selectedUnits)}</span>
                 <span aria-hidden="true">·</span>
                 <span>{DIFFICULTY_LABELS[difficulty]}</span>
               </div>
@@ -356,33 +388,66 @@ export default function App() {
               </p>
             </div>
 
-            <div className="smartboard-surface grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 w-full">
-              {GRADE_LEVELS.map((g) => {
+            {/* School Stage Tabs: Anaokulu · İlkokul · Ortaokul · Lise */}
+            <div className="w-full max-w-2xl grid grid-cols-2 sm:grid-cols-4 gap-2 p-1.5 rounded-2xl bg-white border border-slate-200">
+              {SCHOOL_STAGES.map((st) => {
+                const active = selectedStage === st.id;
+                return (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => {
+                      playTapSound(settings.soundEnabled);
+                      setSelectedStage(st.id);
+                    }}
+                    className={`py-3 px-3 rounded-xl text-sm font-bold cursor-pointer transition-colors ${
+                      active
+                        ? 'bg-blue-700 text-white'
+                        : 'text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <div>{st.title}</div>
+                    <div className={`text-[11px] font-medium ${active ? 'text-blue-100' : 'text-slate-500'}`}>
+                      {st.subtitle}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className={`smartboard-surface grid gap-4 w-full ${
+              selectedStage === 'preschool'
+                ? 'max-w-md grid-cols-1'
+                : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
+            }`}>
+              {(SCHOOL_STAGES.find((s) => s.id === selectedStage)?.grades ?? [7]).map((g) => {
                 const isLast = grade === g;
                 return (
                   <button
                     key={g}
                     type="button"
                     onClick={() => chooseGrade(g)}
-                    className={`tactile-key group flex flex-col justify-between text-left rounded-3xl border-2 border-b-[5px] p-6 sm:p-7 min-h-[200px] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 ${
+                    className={`tactile-key group flex flex-col justify-between text-left rounded-3xl border-2 border-b-[5px] p-6 sm:p-7 min-h-[190px] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 ${
                       isLast
                         ? 'border-blue-700 bg-blue-50/70 hover:bg-blue-50'
                         : 'border-slate-200 bg-white hover:border-blue-400'
                     }`}
                   >
                     <div>
-                      <div className="font-display text-5xl font-extrabold text-slate-900 group-hover:text-blue-700 tabular-nums">
-                        {g}.
+                      <div className="font-display text-4xl sm:text-5xl font-extrabold text-slate-900 group-hover:text-blue-700 tabular-nums">
+                        {g === 0 ? 'Anaokulu' : `${g}.`}
                       </div>
-                      <div className="mt-1 font-display text-2xl font-bold text-slate-900">
-                        Sınıf
-                      </div>
+                      {g !== 0 && (
+                        <div className="mt-1 font-display text-2xl font-bold text-slate-900">
+                          Sınıf
+                        </div>
+                      )}
                       <p className="mt-3 text-sm text-slate-600 leading-relaxed">
                         {GRADE_INFO[g].summary}
                       </p>
                     </div>
                     <div className="mt-5 inline-flex items-center gap-1.5 text-sm font-bold text-blue-700">
-                      <span>{isLast ? 'Seçili · Gir' : 'Sınıfı Seç'}</span>
+                      <span>{isLast ? 'Seçili · Gir' : 'Seç ve Gir'}</span>
                       <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
                     </div>
                   </button>
@@ -508,27 +573,45 @@ export default function App() {
 
                   <div className="flex flex-col gap-3 pt-1">
                     <div className="flex flex-col gap-2">
-                      <span className="text-xs font-bold text-slate-500">
-                        Konu ({grade}. Sınıf)
-                      </span>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-slate-500">
+                          Ünite Seçimi ({getGradeLabel(grade)}) — istediğin kadar seç
+                        </span>
+                        <span className="text-xs font-semibold text-blue-700">{unitSummary}</span>
+                      </div>
                       <div className="flex flex-wrap gap-1.5">
-                        {ALL_TOPICS.map((t) => (
-                          <button
-                            key={t}
-                            type="button"
-                            onClick={() => {
-                              playTapSound(settings.soundEnabled);
-                              setTopic(t);
-                            }}
-                            className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold cursor-pointer transition-colors whitespace-nowrap ${
-                              topic === t
-                                ? 'bg-slate-900 text-white'
-                                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                            }`}
-                          >
-                            {getTopicLabel(grade, t)}
-                          </button>
-                        ))}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playTapSound(settings.soundEnabled);
+                            setSelectedUnits([]);
+                            setTopic('mixed');
+                          }}
+                          className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold cursor-pointer transition-colors whitespace-nowrap ${
+                            selectedUnits.length === 0
+                              ? 'bg-blue-700 text-white'
+                              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                          }`}
+                        >
+                          Karışık (Tümü)
+                        </button>
+                        {GRADE_UNITS[grade].map((u) => {
+                          const active = selectedUnits.includes(u.id);
+                          return (
+                            <button
+                              key={u.id}
+                              type="button"
+                              onClick={() => toggleUnit(u.id)}
+                              className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold cursor-pointer transition-colors whitespace-nowrap ${
+                                active
+                                  ? 'bg-slate-900 text-white'
+                                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                              }`}
+                            >
+                              {u.shortLabel}
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
 
@@ -633,7 +716,7 @@ export default function App() {
               <div className="flex items-baseline justify-between gap-4">
                 <h2 className="font-display text-2xl font-bold text-slate-900">Tüm Oyun Modları</h2>
                 <span className="text-xs sm:text-sm text-slate-600">
-                  {grade}. Sınıf · 3 Takım Modu · 3 Tek Oyunculu Mod
+                  {getGradeLabel(grade)} · 3 Takım Modu · 4 Tek Oyunculu Mod
                 </span>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -666,9 +749,10 @@ export default function App() {
           <div className="relative flex-1 flex flex-col min-h-0">
             {mode === 'tug' && (
               <TugArena
-                key={`tug_${grade}_${runKey}`}
+                key={`tug_${grade}_${selectedUnits.join('_')}_${runKey}`}
                 grade={grade}
                 topic={topic}
+                selectedUnits={selectedUnits}
                 difficulty={difficulty}
                 settings={settings}
                 isPaused={isPaused}
@@ -677,9 +761,10 @@ export default function App() {
             )}
             {mode === 'buzzer' && (
               <BuzzerArena
-                key={`buzzer_${grade}_${runKey}`}
+                key={`buzzer_${grade}_${selectedUnits.join('_')}_${runKey}`}
                 grade={grade}
                 topic={topic}
+                selectedUnits={selectedUnits}
                 difficulty={difficulty}
                 settings={settings}
                 isPaused={isPaused}
@@ -688,9 +773,10 @@ export default function App() {
             )}
             {mode === 'xox' && (
               <XoxArena
-                key={`xox_${grade}_${runKey}`}
+                key={`xox_${grade}_${selectedUnits.join('_')}_${runKey}`}
                 grade={grade}
                 topic={topic}
+                selectedUnits={selectedUnits}
                 difficulty={difficulty}
                 settings={settings}
                 isPaused={isPaused}
@@ -699,9 +785,10 @@ export default function App() {
             )}
             {mode === 'solo' && (
               <SoloArena
-                key={`solo_${grade}_${runKey}`}
+                key={`solo_${grade}_${selectedUnits.join('_')}_${runKey}`}
                 grade={grade}
                 topic={topic}
+                selectedUnits={selectedUnits}
                 difficulty={difficulty}
                 settings={settings}
                 isPaused={isPaused}
@@ -710,9 +797,22 @@ export default function App() {
             )}
             {mode === 'truefalse' && (
               <TrueFalseArena
-                key={`tf_${grade}_${runKey}`}
+                key={`tf_${grade}_${selectedUnits.join('_')}_${runKey}`}
                 grade={grade}
                 topic={topic}
+                selectedUnits={selectedUnits}
+                difficulty={difficulty}
+                settings={settings}
+                isPaused={isPaused}
+                onFinish={handleFinish}
+              />
+            )}
+            {mode === 'cardtf' && (
+              <CardTfArena
+                key={`cardtf_${grade}_${selectedUnits.join('_')}_${runKey}`}
+                grade={grade}
+                topic={topic}
+                selectedUnits={selectedUnits}
                 difficulty={difficulty}
                 settings={settings}
                 isPaused={isPaused}
@@ -721,9 +821,10 @@ export default function App() {
             )}
             {mode === 'match' && (
               <MatchArena
-                key={`match_${grade}_${runKey}`}
+                key={`match_${grade}_${selectedUnits.join('_')}_${runKey}`}
                 grade={grade}
                 topic={topic}
+                selectedUnits={selectedUnits}
                 difficulty={difficulty}
                 settings={settings}
                 isPaused={isPaused}

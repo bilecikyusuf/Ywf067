@@ -12,9 +12,10 @@ import {
 } from 'lucide-react';
 import { LAUNCHER_GAMES, type LauncherGameEntry, type LauncherGameId } from '../types/launcher';
 import type { GameSettings, GradeLevel } from '../types/game';
+import { getGradeLabel } from '../types/curriculum';
 import { playTapSound } from '../utils/sound';
 import heroImage from '../assets/images/math_arena_hero_1797873394015.jpg';
-import secondGameImage from '../assets/images/second_math_game_cover_1797961180072.jpg';
+import secondGameImage from '../assets/images/sayi_kralligi_cover_1797962091297.jpg';
 
 const COVER_MAP: Record<LauncherGameId, string> = {
   'sayi-arenasi': heroImage,
@@ -253,7 +254,7 @@ export function GameLauncher({
                   </span>
                 </button>
                 <span className="tabular-nums text-slate-500">
-                  Son sınıf: {grade}. Sınıf
+                  Son sınıf: {getGradeLabel(grade)}
                   {scoresCount > 0 ? ` · ${scoresCount} skor` : ''}
                 </span>
               </div>
@@ -272,7 +273,7 @@ export function GameLauncher({
                 Oyunlarım
               </h2>
               <span className="text-sm text-slate-500 tabular-nums">
-                1 hazır · 1 hazırlanıyor
+                2 oyun hazır · Beta
               </span>
             </div>
 

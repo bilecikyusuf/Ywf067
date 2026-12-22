@@ -1,0 +1,452 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Shield, Zap, Heart, Snowflake, Coins, X } from 'lucide-react';
+import type { Difficulty, GameSettings, MathQuestion, QuestionOption } from '../../types/game';
+import {
+  ENEMY_SKILLS,
+  PLAYER_SKILLS,
+  computeHeroStats,
+  type RpgEnemyTemplate,
+  type RpgHeroSave,
+} from '../../types/rpg';
+import { generateGradeQuestion } from '../../utils/allGradesGenerator';
+import { playCorrectSound, playVictorySound, playWrongSound } from '../../utils/sound';
+import { CuteEnemySprite, CuteHeroSprite } from './CuteSprite';
+
+interface RpgBattleModalProps {
+  hero: RpgHeroSave;
+  enemy: RpgEnemyTemplate;
+  settings: GameSettings;
+  onWin: (rewards: { xp: number; coins: number; sp: number; isBoss: boolean }) => void;
+  onClose: () => void;
+}
+
+export function RpgBattleModal({
+  hero,
+  enemy,
+  settings,
+  onWin,
+  onClose,
+}: RpgBattleModalProps) {
+  const heroStats = computeHeroStats(hero);
+  const scaleFactor = 1 + (hero.level - 1) * 0.22;
+  const enemyMaxHp = Math.round(enemy.baseHp * scaleFactor);
+  const enemyAtk = Math.round(enemy.baseAtk * (1 + (hero.level - 1) * 0.16));
+  const baseThinkSec = Math.max(4.5, enemy.thinkSec - (hero.level - 1) * 0.35);
+
+  const difficulty: Difficulty =
+    hero.level <= 2 ? 'easy' : hero.level <= 5 ? 'medium' : 'hard';
+
+  const [heroHp, setHeroHp] = useState(heroStats.maxHp);
+  const [enemyHp, setEnemyHp] = useState(enemyMaxHp);
+  const [question, setQuestion] = useState<MathQuestion>(() =>
+    generateGradeQuestion(hero.grade, hero.selectedUnits, difficulty, false)
+  );
+  const [selectedSkillId, setSelectedSkillId] = useState<string>(
+    hero.unlockedSkills[0] ?? 'star_strike'
+  );
+  const [slowNext, setSlowNext] = useState(false);
+  const [enemyProgress, setEnemyProgress] = useState(0); // 0..100
+  const [banner, setBanner] = useState<{ text: string; tone: 'hero' | 'enemy' | 'info' } | null>(
+    null
+  );
+  const [heroHurt, setHeroHurt] = useState(false);
+  const [enemyHurt, setEnemyHurt] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const [outcome, setOutcome] = useState<'playing' | 'win' | 'lose'>('playing');
+  const [extraCoinPct, setExtraCoinPct] = useState(0);
+  const [rewardPack, setRewardPack] = useState<{ xp: number; coins: number; sp: number } | null>(
+    null
+  );
+
+  const finishedRef = useRef(false);
+  const lastTickRef = useRef<number>(Date.now());
+  const heroHpRef = useRef<number>(heroStats.maxHp);
+  const enemyHpRef = useRef<number>(enemyMaxHp);
+  const enemyProgressRef = useRef<number>(0);
+
+  const triggerEnemyAttack = useCallback(
+    (reason: 'wrong' | 'timeout') => {
+      if (finishedRef.current) return;
+      const skill = ENEMY_SKILLS[Math.floor(Math.random() * ENEMY_SKILLS.length)];
+      const dmg = Math.max(6, Math.round(enemyAtk * skill.damageMult));
+      playWrongSound(settings.soundEnabled);
+      setHeroHurt(true);
+      setTimeout(() => setHeroHurt(false), 320);
+
+      setBanner({
+        tone: 'enemy',
+        text:
+          reason === 'wrong'
+            ? `Yanlış! ${enemy.name} "${skill.name}" kullandı (−${dmg} Can)`
+            : `${enemy.name} daha hızlı bildi! "${skill.name}" (−${dmg} Can)`,
+      });
+
+      if (skill.healSelf > 0) {
+        const healed = Math.min(enemyMaxHp, enemyHpRef.current + skill.healSelf);
+        enemyHpRef.current = healed;
+        setEnemyHp(healed);
+      }
+
+      const nextHeroHp = Math.max(0, heroHpRef.current - dmg);
+      heroHpRef.current = nextHeroHp;
+      setHeroHp(nextHeroHp);
+      if (nextHeroHp <= 0) {
+        finishedRef.current = true;
+        setOutcome('lose');
+        return;
+      }
+
+      setLocked(true);
+      setTimeout(() => {
+        if (finishedRef.current) return;
+        setQuestion(generateGradeQuestion(hero.grade, hero.selectedUnits, difficulty, false));
+        enemyProgressRef.current = 0;
+        setEnemyProgress(0);
+        setSlowNext(false);
+        setLocked(false);
+      }, 1100);
+    },
+    [difficulty, enemy.name, enemyAtk, enemyMaxHp, hero.grade, hero.selectedUnits, settings.soundEnabled]
+  );
+
+  // Real-time enemy first-to-answer timer
+  useEffect(() => {
+    if (outcome !== 'playing' || locked) return;
+    lastTickRef.current = Date.now();
+    const durationMs = (slowNext ? baseThinkSec * 1.65 : baseThinkSec) * 1000;
+
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      const dt = now - lastTickRef.current;
+      lastTickRef.current = now;
+      const next = enemyProgressRef.current + (dt / durationMs) * 100;
+      if (next >= 100) {
+        enemyProgressRef.current = 100;
+        setEnemyProgress(100);
+        window.clearInterval(timer);
+        triggerEnemyAttack('timeout');
+      } else {
+        enemyProgressRef.current = next;
+        setEnemyProgress(next);
+      }
+    }, 80);
+
+    return () => window.clearInterval(timer);
+  }, [baseThinkSec, locked, outcome, question.id, slowNext, triggerEnemyAttack]);
+
+  const handleAnswer = useCallback(
+    (opt: QuestionOption) => {
+      if (outcome !== 'playing' || locked || finishedRef.current) return;
+      if (opt.label === question.answerLabel) {
+        const skill =
+          PLAYER_SKILLS.find((s) => s.id === selectedSkillId) ?? PLAYER_SKILLS[0];
+        const dmg = Math.round(heroStats.atk * skill.damageMult);
+        playCorrectSound(settings.soundEnabled, 2);
+        setEnemyHurt(true);
+        setTimeout(() => setEnemyHurt(false), 320);
+
+        if (skill.heal > 0) {
+          const healed = Math.min(heroStats.maxHp, heroHpRef.current + skill.heal);
+          heroHpRef.current = healed;
+          setHeroHp(healed);
+        }
+        if (skill.slowEnemy) {
+          setSlowNext(true);
+        }
+        if (skill.coinBonusPct > 0) {
+          setExtraCoinPct((c) => Math.min(100, c + skill.coinBonusPct));
+        }
+
+        setBanner({
+          tone: 'hero',
+          text: `${skill.name}! ${enemy.name} −${dmg} Can${skill.heal > 0 ? ` · +${skill.heal} Şifa` : ''}`,
+        });
+
+        const nextEnemyHp = Math.max(0, enemyHpRef.current - dmg);
+        enemyHpRef.current = nextEnemyHp;
+        setEnemyHp(nextEnemyHp);
+        if (nextEnemyHp <= 0 && !finishedRef.current) {
+          finishedRef.current = true;
+          playVictorySound(settings.soundEnabled);
+          const xpEarned = Math.round(
+            enemy.xpReward * (1 + (hero.level - 1) * 0.15) * (1 + heroStats.xpBonusPct / 100)
+          );
+          const coinsEarned = Math.round(
+            enemy.coinReward *
+              (1 + (hero.level - 1) * 0.12) *
+              (1 + (heroStats.coinBonusPct + extraCoinPct + skill.coinBonusPct) / 100)
+          );
+          const spEarned = enemy.isBoss ? 1 : 0;
+          setRewardPack({ xp: xpEarned, coins: coinsEarned, sp: spEarned });
+          setOutcome('win');
+          return;
+        }
+
+        setLocked(true);
+        setTimeout(() => {
+          if (finishedRef.current) return;
+          setQuestion(generateGradeQuestion(hero.grade, hero.selectedUnits, difficulty, false));
+          enemyProgressRef.current = 0;
+          setEnemyProgress(0);
+          setLocked(false);
+        }, 700);
+      } else {
+        triggerEnemyAttack('wrong');
+      }
+    },
+    [
+      difficulty,
+      enemy.coinReward,
+      enemy.isBoss,
+      enemy.name,
+      enemy.xpReward,
+      extraCoinPct,
+      hero.grade,
+      hero.level,
+      hero.selectedUnits,
+      heroStats.atk,
+      heroStats.coinBonusPct,
+      heroStats.maxHp,
+      heroStats.xpBonusPct,
+      locked,
+      outcome,
+      question.answerLabel,
+      selectedSkillId,
+      settings.soundEnabled,
+      triggerEnemyAttack,
+    ]
+  );
+
+  // Desktop keyboard shortcuts 1-4
+  useEffect(() => {
+    if (settings.inputMode !== 'desktop' || outcome !== 'playing') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const idx = ['1', '2', '3', '4'].indexOf(e.key);
+      if (idx >= 0 && question.options[idx]) {
+        e.preventDefault();
+        handleAnswer(question.options[idx]);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleAnswer, outcome, question.options, settings.inputMode]);
+
+  const heroHpPct = Math.max(0, Math.min(100, (heroHp / heroStats.maxHp) * 100));
+  const enemyHpPct = Math.max(0, Math.min(100, (enemyHp / enemyMaxHp) * 100));
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-3 sm:p-5 backdrop-blur-[2px]"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div className="animate-pop-in w-full max-w-4xl max-h-[94vh] overflow-y-auto rounded-3xl bg-white border-2 border-slate-200 shadow-2xl p-5 sm:p-7 flex flex-col gap-5">
+        {/* Top Battle Bar */}
+        <div className="flex items-center justify-between gap-4">
+          <div className="text-sm font-bold text-slate-700">
+            {enemy.isBoss ? 'Boss Savaşı' : 'Canavar Düellosu'} · İlk bilen saldırır!
+          </div>
+          {outcome === 'playing' && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-600 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+              <span>Kaç</span>
+            </button>
+          )}
+        </div>
+
+        {/* Sprites + HP Bars */}
+        <div className="grid grid-cols-2 gap-4 sm:gap-8 rounded-3xl bg-gradient-to-b from-sky-50 via-emerald-50/70 to-emerald-100/70 border border-slate-200 p-4 sm:p-6">
+          {/* Hero Side */}
+          <div className="flex flex-col items-center gap-2">
+            <div className="w-full max-w-[230px]">
+              <div className="flex items-center justify-between text-xs sm:text-sm font-bold text-slate-900 mb-1">
+                <span className="truncate">{hero.name}</span>
+                <span className="tabular-nums text-emerald-700">
+                  {heroHp}/{heroStats.maxHp}
+                </span>
+              </div>
+              <div className="h-3.5 rounded-full bg-slate-200 overflow-hidden border border-slate-300">
+                <div
+                  className="h-full bg-emerald-500 transition-all duration-200"
+                  style={{ width: `${heroHpPct}%` }}
+                />
+              </div>
+            </div>
+            <CuteHeroSprite
+              hairStyle={hero.hairStyle}
+              hairColor={hero.hairColor}
+              outfitColor={hero.outfitColor}
+              equippedOutfit={hero.equippedOutfit}
+              equippedHat={hero.equippedHat}
+              equippedWeapon={hero.equippedWeapon}
+              size={104}
+              hurt={heroHurt}
+            />
+          </div>
+
+          {/* Enemy Side */}
+          <div className="flex flex-col items-center gap-2">
+            <div className="w-full max-w-[230px]">
+              <div className="flex items-center justify-between text-xs sm:text-sm font-bold text-slate-900 mb-1">
+                <span className="truncate">{enemy.name}</span>
+                <span className="tabular-nums text-red-700">
+                  {enemyHp}/{enemyMaxHp}
+                </span>
+              </div>
+              <div className="h-3.5 rounded-full bg-slate-200 overflow-hidden border border-slate-300">
+                <div
+                  className="h-full bg-red-600 transition-all duration-200"
+                  style={{ width: `${enemyHpPct}%` }}
+                />
+              </div>
+              {/* Enemy race thinking bar */}
+              {outcome === 'playing' && (
+                <div className="mt-1.5 flex items-center gap-1.5">
+                  <span className="text-[11px] font-semibold text-slate-600 whitespace-nowrap">
+                    {slowNext ? 'Yavaşladı' : 'Hamle hızı'}
+                  </span>
+                  <div className="flex-1 h-2 rounded-full bg-amber-100 overflow-hidden">
+                    <div
+                      className={`h-full transition-all duration-75 ${
+                        slowNext ? 'bg-sky-500' : 'bg-amber-500'
+                      }`}
+                      style={{ width: `${enemyProgress}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+            <CuteEnemySprite kind={enemy.kind} size={enemy.isBoss ? 112 : 98} hurt={enemyHurt} />
+          </div>
+        </div>
+
+        {/* Action Feedback Banner */}
+        {banner && (
+          <div
+            className={`text-center py-2 px-4 rounded-xl text-sm font-bold ${
+              banner.tone === 'hero'
+                ? 'bg-emerald-50 text-emerald-800'
+                : banner.tone === 'enemy'
+                ? 'bg-red-50 text-red-800'
+                : 'bg-blue-50 text-blue-800'
+            }`}
+          >
+            {banner.text}
+          </div>
+        )}
+
+        {/* Battle States */}
+        {outcome === 'playing' && (
+          <>
+            {/* Player Skill Bar */}
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {PLAYER_SKILLS.filter((s) => hero.unlockedSkills.includes(s.id)).map((skill) => {
+                const active = selectedSkillId === skill.id;
+                const Icon =
+                  skill.id === 'heal_light'
+                    ? Heart
+                    : skill.id === 'time_freeze'
+                    ? Snowflake
+                    : skill.id === 'gold_lightning'
+                    ? Coins
+                    : skill.id === 'fire_wave'
+                    ? Zap
+                    : Shield;
+                return (
+                  <button
+                    key={skill.id}
+                    type="button"
+                    onClick={() => setSelectedSkillId(skill.id)}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border-2 text-xs sm:text-sm font-bold cursor-pointer transition-colors ${
+                      active
+                        ? 'border-blue-700 bg-blue-50 text-blue-950'
+                        : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" style={{ color: skill.color }} />
+                    <span>{skill.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Question Card */}
+            <div className="rounded-2xl bg-slate-50 border border-slate-200 p-5 text-center">
+              {question.promptSub && (
+                <div className="text-xs font-bold text-blue-700 mb-1">{question.promptSub}</div>
+              )}
+              <div className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900">
+                {question.prompt}
+              </div>
+            </div>
+
+            {/* Options */}
+            <div className="smartboard-surface grid grid-cols-2 gap-3">
+              {question.options.map((opt, idx) => (
+                <button
+                  key={`${question.id}_${opt.label}_${idx}`}
+                  type="button"
+                  disabled={locked}
+                  onClick={() => handleAnswer(opt)}
+                  className="tactile-key flex items-center justify-center gap-2 py-5 px-4 rounded-2xl bg-white hover:bg-blue-50 border-2 border-b-4 border-slate-300 hover:border-blue-600 font-display text-xl sm:text-2xl font-extrabold text-slate-900 cursor-pointer disabled:opacity-60"
+                >
+                  {settings.inputMode === 'desktop' && (
+                    <span className="text-xs font-mono text-slate-400">{idx + 1}.</span>
+                  )}
+                  <span>{opt.label}</span>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+
+        {outcome === 'win' && rewardPack && (
+          <div className="rounded-3xl bg-emerald-50 border-2 border-emerald-300 p-6 text-center">
+            <h3 className="font-display text-3xl font-extrabold text-emerald-900">
+              Kazandın!
+            </h3>
+            <p className="mt-1 text-sm text-emerald-800">
+              {enemy.name} yenildi. Ödüllerini topladın!
+            </p>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-6 text-lg font-extrabold tabular-nums">
+              <span className="text-blue-800">+{rewardPack.xp} XP</span>
+              <span className="text-amber-700">+{rewardPack.coins} Altın</span>
+              {rewardPack.sp > 0 && (
+                <span className="text-purple-800">+{rewardPack.sp} Yetenek Puanı!</span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => onWin({ ...rewardPack, isBoss: enemy.isBoss })}
+              className="tactile-key mt-6 px-8 py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 border-b-4 border-emerald-800 text-white font-display text-lg font-bold cursor-pointer"
+            >
+              Haritaya Dön
+            </button>
+          </div>
+        )}
+
+        {outcome === 'lose' && (
+          <div className="rounded-3xl bg-red-50 border-2 border-red-300 p-6 text-center">
+            <h3 className="font-display text-3xl font-extrabold text-red-900">
+              Yenildin!
+            </h3>
+            <p className="mt-1 text-sm text-red-800">
+              Dükkandan yeni kıyafet alarak veya yetenek açarak daha güçlü dön!
+            </p>
+            <button
+              type="button"
+              onClick={onClose}
+              className="tactile-key mt-6 px-8 py-3.5 rounded-2xl bg-slate-900 hover:bg-slate-800 border-b-4 border-slate-950 text-white font-display text-lg font-bold cursor-pointer"
+            >
+              Köye Dön
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

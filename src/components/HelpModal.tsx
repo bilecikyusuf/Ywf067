@@ -1,4 +1,4 @@
-import { X, Users, Timer, Layers, Bell, Grid3X3, CheckCircle2, Hand, Keyboard } from 'lucide-react';
+import { X, Users, Timer, Layers, Bell, Grid3X3, CheckCircle2, ClipboardCheck, Hand, Keyboard } from 'lucide-react';
 
 interface HelpModalProps {
   open: boolean;
@@ -13,7 +13,7 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
       icon: Users,
       color: 'bg-blue-50 text-blue-700',
       title: 'Halat Çekme (2 Takım)',
-      desc: 'Mavi Takım ve Kırmızı Takım (istediğiniz ismi yazabilirsiniz) aynı anda soruları çözer. Her doğru cevap halatı kendi tarafına çeker.',
+      desc: 'Mavi Takım ve Kırmızı Takım (istediğiniz ismi yazabilirsiniz) aynı anda soruları çözer. Her doğru cevap halatı çeker; yanlış cevapta rakip puan ve çekme kazanır.',
     },
     {
       icon: Bell,
@@ -45,6 +45,12 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
       title: 'Sayı Eşleştir',
       desc: 'Tahtadaki işlem kartlarını doğru sonuç kartlarıyla eşleştirip tüm çiftleri temizle.',
     },
+    {
+      icon: ClipboardCheck,
+      color: 'bg-indigo-50 text-indigo-700',
+      title: 'Kart Doğru / Yanlış',
+      desc: '6 karttan birini seç ve içindeki 4 veya 5 ifadeye tek tek Doğru ya da Yanlış vererek kartı tamamla.',
+    },
   ];
 
   return (
@@ -65,7 +71,7 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
               Nasıl Oynanır?
             </h2>
             <p className="mt-1 text-sm text-slate-600">
-              5–8. Sınıf Matematik · 7. Sınıf için 1, 2 ve 3. Ünite dahil
+              Anaokulu, İlkokul (1–4), Ortaokul (5–8) ve Lise (9–12) · Çoklu ünite seçimi destekli
             </p>
           </div>
           <button

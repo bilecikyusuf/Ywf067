@@ -9,7 +9,7 @@ import type {
   MathTopic,
   QuestionOption,
 } from '../types/game';
-import { generateQuestion } from '../utils/mathGenerator';
+import { generateGradeQuestion } from '../utils/allGradesGenerator';
 import {
   playCorrectSound,
   playTickSound,
@@ -21,15 +21,16 @@ import { TouchKeypad } from './TouchKeypad';
 interface SoloArenaProps {
   grade: GradeLevel;
   topic: MathTopic;
+  selectedUnits?: string[];
   difficulty: Difficulty;
   settings: GameSettings;
   isPaused: boolean;
   onFinish: (result: GameResult) => void;
 }
 
-export function SoloArena({ grade, topic, difficulty, settings, isPaused, onFinish }: SoloArenaProps) {
+export function SoloArena({ grade, topic, selectedUnits, difficulty, settings, isPaused, onFinish }: SoloArenaProps) {
   const requireKeypad = settings.answerMode === 'keypad';
-  const [question, setQuestion] = useState<MathQuestion>(() => generateQuestion(topic, difficulty, requireKeypad, grade));
+  const [question, setQuestion] = useState<MathQuestion>(() => generateGradeQuestion(grade, selectedUnits, difficulty, requireKeypad, topic));
   const [inputVal, setInputVal] = useState('');
   const [timeLeft, setTimeLeft] = useState<number>(settings.roundDuration);
   const [score, setScore] = useState(0);
@@ -96,7 +97,7 @@ export function SoloArena({ grade, topic, difficulty, settings, isPaused, onFini
           id: fid,
         });
         setInputVal('');
-        setQuestion(generateQuestion(topic, difficulty, requireKeypad, grade));
+        setQuestion(generateGradeQuestion(grade, selectedUnits, difficulty, requireKeypad, topic));
         window.setTimeout(() => setFeedback((f) => (f?.id === fid ? null : f)), 800);
       } else {
         playWrongSound(settings.soundEnabled);

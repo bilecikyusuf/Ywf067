@@ -11,7 +11,7 @@ import {
   type QuestionOption,
   type TeamId,
 } from '../types/game';
-import { generateQuestion } from '../utils/mathGenerator';
+import { generateGradeQuestion } from '../utils/allGradesGenerator';
 import {
   playCorrectSound,
   playTapSound,
@@ -22,6 +22,7 @@ import {
 interface XoxArenaProps {
   grade: GradeLevel;
   topic: MathTopic;
+  selectedUnits?: string[];
   difficulty: Difficulty;
   settings: GameSettings;
   isPaused: boolean;
@@ -53,12 +54,12 @@ function checkWinner(board: XoxCell[]): TeamId | null {
   return null;
 }
 
-export function XoxArena({ grade, topic, difficulty, settings, isPaused, onFinish }: XoxArenaProps) {
+export function XoxArena({ grade, topic, selectedUnits, difficulty, settings, isPaused, onFinish }: XoxArenaProps) {
   const blueName = formatTeamName(settings.teamBlueName, 'Mavi Takım');
   const redName = formatTeamName(settings.teamRedName, 'Kırmızı Takım');
 
   const [board, setBoard] = useState<XoxCell[]>(() =>
-    Array.from({ length: 9 }, () => ({ owner: null, question: generateQuestion(topic, difficulty, false, grade) }))
+    Array.from({ length: 9 }, () => ({ owner: null, question: generateGradeQuestion(grade, selectedUnits, difficulty, false, topic) }))
   );
   const [turn, setTurn] = useState<TeamId>('blue');
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
@@ -146,7 +147,7 @@ export function XoxArena({ grade, topic, difficulty, settings, isPaused, onFinis
         // Refresh the question so the next team gets a fresh challenge
         setBoard((prev) =>
           prev.map((c, i) =>
-            i === selectedIdx ? { ...c, question: generateQuestion(topic, difficulty, false, grade) } : c
+            i === selectedIdx ? { ...c, question: generateGradeQuestion(grade, selectedUnits, difficulty, false, topic) } : c
           )
         );
         window.setTimeout(() => {

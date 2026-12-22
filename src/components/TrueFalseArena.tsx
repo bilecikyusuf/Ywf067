@@ -8,7 +8,7 @@ import type {
   MathTopic,
   TrueFalseQuestion,
 } from '../types/game';
-import { generateTrueFalseQuestion } from '../utils/mathGenerator';
+import { generateGradeTrueFalse } from '../utils/allGradesGenerator';
 import {
   playCorrectSound,
   playTickSound,
@@ -19,15 +19,16 @@ import {
 interface TrueFalseArenaProps {
   grade: GradeLevel;
   topic: MathTopic;
+  selectedUnits?: string[];
   difficulty: Difficulty;
   settings: GameSettings;
   isPaused: boolean;
   onFinish: (result: GameResult) => void;
 }
 
-export function TrueFalseArena({ grade, topic, difficulty, settings, isPaused, onFinish }: TrueFalseArenaProps) {
+export function TrueFalseArena({ grade, topic, selectedUnits, difficulty, settings, isPaused, onFinish }: TrueFalseArenaProps) {
   const [question, setQuestion] = useState<TrueFalseQuestion>(() =>
-    generateTrueFalseQuestion(topic, difficulty, grade)
+    generateGradeTrueFalse(grade, selectedUnits, difficulty)
   );
   const [timeLeft, setTimeLeft] = useState<number>(settings.roundDuration);
   const [score, setScore] = useState(0);
@@ -95,12 +96,12 @@ export function TrueFalseArena({ grade, topic, difficulty, settings, isPaused, o
         setFeedback({ type: 'wrong', text: question.explanation });
       }
       window.setTimeout(() => {
-        setQuestion(generateTrueFalseQuestion(topic, difficulty, grade));
+        setQuestion(generateGradeTrueFalse(grade, selectedUnits, difficulty));
         setFeedback(null);
         setLocked(false);
       }, isRight ? 480 : 1150);
     },
-    [difficulty, grade, isPaused, locked, question, settings.soundEnabled, streak, topic]
+    [difficulty, grade, isPaused, locked, question, selectedUnits, settings.soundEnabled, streak]
   );
 
   useEffect(() => {

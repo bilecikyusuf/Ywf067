@@ -11,7 +11,7 @@ import {
   type QuestionOption,
   type TeamId,
 } from '../types/game';
-import { generateQuestion } from '../utils/mathGenerator';
+import { generateGradeQuestion } from '../utils/allGradesGenerator';
 import {
   playCorrectSound,
   playRopePullSound,
@@ -23,6 +23,7 @@ import { TouchKeypad } from './TouchKeypad';
 interface TugArenaProps {
   grade: GradeLevel;
   topic: MathTopic;
+  selectedUnits?: string[];
   difficulty: Difficulty;
   settings: GameSettings;
   isPaused: boolean;
@@ -38,7 +39,7 @@ interface TeamFeedback {
 const BLUE_KEYS = ['A', 'S', 'D', 'F'];
 const RED_KEYS = ['←', '↑', '↓', '→'];
 
-export function TugArena({ grade, topic, difficulty, settings, isPaused, onFinish }: TugArenaProps) {
+export function TugArena({ grade, topic, selectedUnits, difficulty, settings, isPaused, onFinish }: TugArenaProps) {
   const target = settings.tugTarget;
   const requireKeypad = settings.answerMode === 'keypad';
   const blueName = formatTeamName(settings.teamBlueName, 'Mavi Takım');
@@ -46,8 +47,8 @@ export function TugArena({ grade, topic, difficulty, settings, isPaused, onFinis
 
   // ropePos < 0 means blue is winning; ropePos > 0 means red is winning
   const [ropePos, setRopePos] = useState(0);
-  const [blueQ, setBlueQ] = useState<MathQuestion>(() => generateQuestion(topic, difficulty, requireKeypad, grade));
-  const [redQ, setRedQ] = useState<MathQuestion>(() => generateQuestion(topic, difficulty, requireKeypad, grade));
+  const [blueQ, setBlueQ] = useState<MathQuestion>(() => generateGradeQuestion(grade, selectedUnits, difficulty, requireKeypad, topic));
+  const [redQ, setRedQ] = useState<MathQuestion>(() => generateGradeQuestion(grade, selectedUnits, difficulty, requireKeypad, topic));
   const [blueInput, setBlueInput] = useState('');
   const [redInput, setRedInput] = useState('');
   const [blueStats, setBlueStats] = useState({ correct: 0, wrong: 0, streak: 0, bestStreak: 0, score: 0 });
@@ -131,13 +132,13 @@ export function TugArena({ grade, topic, difficulty, settings, isPaused, onFinis
           setBlueStats(nextTeamStats);
           setBlueFeedback({ type: 'correct', text: newStreak >= 3 ? `Doğru! ${newStreak}x Seri` : 'Doğru! +1 Çekiş', id: fid });
           setBlueInput('');
-          setBlueQ(generateQuestion(topic, difficulty, requireKeypad, grade));
+          setBlueQ(generateGradeQuestion(grade, selectedUnits, difficulty, requireKeypad, topic));
           window.setTimeout(() => setBlueFeedback((f) => (f?.id === fid ? null : f)), 750);
         } else {
           setRedStats(nextTeamStats);
           setRedFeedback({ type: 'correct', text: newStreak >= 3 ? `Doğru! ${newStreak}x Seri` : 'Doğru! +1 Çekiş', id: fid });
           setRedInput('');
-          setRedQ(generateQuestion(topic, difficulty, requireKeypad, grade));
+          setRedQ(generateGradeQuestion(grade, selectedUnits, difficulty, requireKeypad, topic));
           window.setTimeout(() => setRedFeedback((f) => (f?.id === fid ? null : f)), 750);
         }
 
@@ -149,42 +150,75 @@ export function TugArena({ grade, topic, difficulty, settings, isPaused, onFinis
           return Math.max(-target, Math.min(target, next));
         });
       } else {
+        // Wrong answer gives +1 pull and +100 bonus score to the opponent!
         playWrongSound(settings.soundEnabled);
+        playRopePullSound(settings.soundEnabled);
+        const oppTeam: TeamId = team === 'blue' ? 'red' : 'blue';
+        setPullAnim(oppTeam);
+        window.setTimeout(() => setPullAnim(null), 260);
+
+        const nextBlue =
+          team === 'blue'
+            ? { ...blueStats, wrong: blueStats.wrong + 1, streak: 0 }
+            : { ...blueStats, score: blueStats.score + 100 };
+        const nextRed =
+          team === 'red'
+            ? { ...redStats, wrong: redStats.wrong + 1, streak: 0 }
+            : { ...redStats, score: redStats.score + 100 };
+
+        setBlueStats(nextBlue);
+        setRedStats(nextRed);
+
         if (team === 'blue') {
-          setBlueStats((s) => ({ ...s, wrong: s.wrong + 1, streak: 0 }));
-          setBlueFeedback({ type: 'wrong', text: 'Yanlış, tekrar dene', id: fid });
+          setBlueFeedback({ type: 'wrong', text: `Yanlış! ${redName} +1`, id: fid });
+          setRedFeedback({ type: 'correct', text: '+1 Rakip Hatası', id: fid });
           setBlueShake(true);
           setBlueLock(true);
           setBlueInput('');
+          setBlueQ(generateGradeQuestion(grade, selectedUnits, difficulty, requireKeypad, topic));
           window.setTimeout(() => setBlueShake(false), 300);
           window.setTimeout(() => {
             setBlueLock(false);
             setBlueFeedback((f) => (f?.id === fid ? null : f));
-          }, 550);
+            setRedFeedback((f) => (f?.id === fid ? null : f));
+          }, 700);
         } else {
-          setRedStats((s) => ({ ...s, wrong: s.wrong + 1, streak: 0 }));
-          setRedFeedback({ type: 'wrong', text: 'Yanlış, tekrar dene', id: fid });
+          setRedFeedback({ type: 'wrong', text: `Yanlış! ${blueName} +1`, id: fid });
+          setBlueFeedback({ type: 'correct', text: '+1 Rakip Hatası', id: fid });
           setRedShake(true);
           setRedLock(true);
           setRedInput('');
+          setRedQ(generateGradeQuestion(grade, selectedUnits, difficulty, requireKeypad, topic));
           window.setTimeout(() => setRedShake(false), 300);
           window.setTimeout(() => {
             setRedLock(false);
             setRedFeedback((f) => (f?.id === fid ? null : f));
-          }, 550);
+            setBlueFeedback((f) => (f?.id === fid ? null : f));
+          }, 700);
         }
+
+        setRopePos((prev) => {
+          const next = team === 'blue' ? prev + 1 : prev - 1;
+          if (Math.abs(next) >= target) {
+            finishMatch(next <= -target ? 'blue' : 'red', nextBlue, nextRed);
+          }
+          return Math.max(-target, Math.min(target, next));
+        });
       }
     },
     [
       blueLock,
+      blueName,
       blueStats,
       difficulty,
       finishMatch,
       grade,
       isPaused,
       redLock,
+      redName,
       redStats,
       requireKeypad,
+      selectedUnits,
       settings.soundEnabled,
       target,
       topic,

@@ -1,8 +1,26 @@
-export type GameScreen = 'LAUNCHER' | 'GRADE_SELECT' | 'TITLE_MENU' | 'PLAYING' | 'PAUSED' | 'GAME_OVER';
+import type { GradeId } from './curriculum';
 
-export type GradeLevel = 5 | 6 | 7 | 8;
+export type GameScreen =
+  | 'LAUNCHER'
+  | 'SAYI_KRALLIGI'
+  | 'GRADE_SELECT'
+  | 'TITLE_MENU'
+  | 'PLAYING'
+  | 'PAUSED'
+  | 'GAME_OVER';
 
-export type GameMode = 'tug' | 'buzzer' | 'xox' | 'solo' | 'truefalse' | 'match';
+export type GradeLevel = GradeId;
+
+export type LegacyGradeLevel = 5 | 6 | 7 | 8;
+
+export type GameMode =
+  | 'tug'
+  | 'buzzer'
+  | 'xox'
+  | 'solo'
+  | 'truefalse'
+  | 'cardtf'
+  | 'match';
 
 export type InputMode = 'touch' | 'desktop';
 
@@ -70,6 +88,7 @@ export interface HighScoreEntry {
   grade?: GradeLevel;
   mode: GameMode;
   topic: MathTopic;
+  unitSummary?: string;
   difficulty: Difficulty;
   score: number;
   accuracy: number;
@@ -81,6 +100,7 @@ export interface GameResult {
   grade: GradeLevel;
   mode: GameMode;
   topic: MathTopic;
+  unitSummary?: string;
   difficulty: Difficulty;
   winner?: TeamId | 'draw';
   blueScore?: number;
@@ -95,39 +115,83 @@ export interface GameResult {
   moves?: number;
 }
 
-export const GRADE_LEVELS: GradeLevel[] = [5, 6, 7, 8];
+export const GRADE_LEVELS: GradeLevel[] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
 export const GRADE_INFO: Record<
   GradeLevel,
   { title: string; summary: string; curriculum: string }
 > = {
+  0: {
+    title: 'Anaokulu',
+    summary: 'Sayı Sayma · Hafıza · Şekil · Büyük / Küçük',
+    curriculum: 'Anaokulu · Sayı Sayma, Hafıza Geliştirme ve Temel Şekiller',
+  },
+  1: {
+    title: '1. Sınıf',
+    summary: 'Doğal Sayılar · Toplama · Çıkarma · Ölçme',
+    curriculum: '1. Sınıf Matematik · Tüm Üniteler',
+  },
+  2: {
+    title: '2. Sınıf',
+    summary: 'Basamak · Top./Çık. · Çarp./Böl. · Kesir/Saat',
+    curriculum: '2. Sınıf Matematik · Tüm Üniteler',
+  },
+  3: {
+    title: '3. Sınıf',
+    summary: '3 Basamaklı · Dört İşlem · Kesirler · Çevre',
+    curriculum: '3. Sınıf Matematik · Tüm Üniteler',
+  },
+  4: {
+    title: '4. Sınıf',
+    summary: 'Dört İşlem · Çarp./Böl. · Kesirler · Geometri',
+    curriculum: '4. Sınıf Matematik · Tüm Üniteler',
+  },
   5: {
     title: '5. Sınıf',
     summary: 'Doğal Sayılar · Kesirler · Yüzdeler · Geometri',
-    curriculum: '5. Sınıf Matematik · Doğal Sayılar, Çarpma–Bölme, Kesirler ve Yüzdeler',
+    curriculum: '5. Sınıf Matematik · Tüm Üniteler',
   },
   6: {
     title: '6. Sınıf',
-    summary: 'Üslü Sayılar · Çarpanlar · Kesirler · Oran',
-    curriculum: '6. Sınıf Matematik · İşlem Önceliği, Çarpanlar–Katlar, Kesirler ve Oran',
+    summary: 'İşlem Önceliği · Çarpanlar · Kesirler · Oran',
+    curriculum: '6. Sınıf Matematik · Tüm Üniteler',
   },
   7: {
     title: '7. Sınıf',
-    summary: '1. Tam Sayılar · 2. Rasyonel · 3. Cebir ve Denklem',
-    curriculum:
-      '7. Sınıf Matematik · 1. Ünite (Tam Sayılar) · 2. Ünite (Rasyonel) · 3. Ünite (Cebir ve Denklem)',
+    summary: 'Tam Sayılar · Rasyonel · Cebir · Oran/Yüzde · Açılar',
+    curriculum: '7. Sınıf Matematik · 1–6. Ünite (Tam Sayılar, Rasyonel, Cebir ve Daha Fazlası)',
   },
   8: {
     title: '8. Sınıf',
-    summary: 'EBOB / EKOK · Üslü · Karekök · Denklemler',
-    curriculum: '8. Sınıf Matematik · Çarpanlar–Katlar, Üslü, Kareköklü ve Cebirsel İfadeler',
+    summary: 'EBOB / EKOK · Üslü · Karekök · Özdeşlik · Denklem',
+    curriculum: '8. Sınıf Matematik · Tüm Üniteler',
+  },
+  9: {
+    title: '9. Sınıf',
+    summary: 'Mantık · Kümeler · Denklem · Üçgenler',
+    curriculum: '9. Sınıf Matematik (Lise) · Tüm Üniteler',
+  },
+  10: {
+    title: '10. Sınıf',
+    summary: 'Olasılık · Fonksiyonlar · Polinomlar · 2. Derece',
+    curriculum: '10. Sınıf Matematik (Lise) · Tüm Üniteler',
+  },
+  11: {
+    title: '11. Sınıf',
+    summary: 'Trigonometri · Analitik · Fonksiyon · Çember',
+    curriculum: '11. Sınıf Matematik (Lise) · Tüm Üniteler',
+  },
+  12: {
+    title: '12. Sınıf',
+    summary: 'Logaritma · Diziler · Limit · Türev / İntegral',
+    curriculum: '12. Sınıf Matematik (Lise) · Tüm Üniteler',
   },
 };
 
 export const MODE_LABELS: Record<GameMode, { title: string; subtitle: string; isTeam: boolean }> = {
   tug: {
     title: 'Halat Çekme',
-    subtitle: '2 takım aynı anda tahtada yarışır, doğru cevap halatı çeker',
+    subtitle: '2 takım yarışır; yanlış cevap rakibe puan kazandırır ve halatı çeker',
     isTeam: true,
   },
   buzzer: {
@@ -150,6 +214,11 @@ export const MODE_LABELS: Record<GameMode, { title: string; subtitle: string; is
     subtitle: 'Eşitlik doğru mu yanlış mı? Hızlı karar ver, rekor kır',
     isTeam: false,
   },
+  cardtf: {
+    title: 'Kart Doğru / Yanlış',
+    subtitle: 'Kart seç; içindeki 4–5 soruyu Doğru veya Yanlış olarak çöz',
+    isTeam: false,
+  },
   match: {
     title: 'Sayı Eşleştir',
     subtitle: 'İşlem ve sonuç kartlarını eşleştirerek tahtayı temizle',
@@ -158,7 +227,7 @@ export const MODE_LABELS: Record<GameMode, { title: string; subtitle: string; is
 };
 
 export const TOPIC_LABELS: Record<MathTopic, string> = {
-  mixed: 'Karışık (1–3. Ünite)',
+  mixed: 'Karışık (Tümü)',
   integers: '1. Ünite: Tam Sayılar',
   rational: '2. Ünite: Rasyonel Sayılar',
   equations: '3. Ünite: Cebir ve Denklem',
@@ -166,36 +235,10 @@ export const TOPIC_LABELS: Record<MathTopic, string> = {
   arithmetic: 'Dört İşlem',
 };
 
-const GRADE_TOPIC_LABELS: Record<GradeLevel, Partial<Record<MathTopic, string>>> = {
-  5: {
-    mixed: 'Karışık (5. Sınıf)',
-    integers: 'Doğal Sayılar ve Üslü',
-    rational: 'Kesirler ve Yüzdeler',
-    equations: 'Çevre, Alan ve Şekil',
-    muldiv: 'Çarpma ve Bölme',
-    arithmetic: 'Dört İşlem',
-  },
-  6: {
-    mixed: 'Karışık (6. Sınıf)',
-    integers: 'Çarpanlar ve Katlar',
-    rational: 'Kesirler ve Ondalık',
-    equations: 'Oran ve Cebir',
-    muldiv: 'Çarpma ve Bölme',
-    arithmetic: 'İşlem Önceliği',
-  },
-  7: TOPIC_LABELS,
-  8: {
-    mixed: 'Karışık (8. Sınıf)',
-    integers: 'EBOB / EKOK ve Üslü',
-    rational: 'Kareköklü İfadeler',
-    equations: 'Özdeşlik ve Denklem',
-    muldiv: 'Çarpma ve Bölme',
-    arithmetic: 'Dört İşlem',
-  },
-};
-
 export function getTopicLabel(grade: GradeLevel, topic: MathTopic): string {
-  return GRADE_TOPIC_LABELS[grade]?.[topic] ?? TOPIC_LABELS[topic];
+  if (grade === 7) return TOPIC_LABELS[topic];
+  if (topic === 'mixed') return 'Karışık (Tümü)';
+  return TOPIC_LABELS[topic];
 }
 
 export const DIFFICULTY_LABELS: Record<Difficulty, string> = {

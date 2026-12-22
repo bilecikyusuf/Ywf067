@@ -6,8 +6,11 @@ const GRADE_KEY = 'sayi_arenasi_grade_v1';
 
 export function loadGrade(): GradeLevel {
   try {
-    const raw = Number(localStorage.getItem(GRADE_KEY));
-    if (raw === 5 || raw === 6 || raw === 7 || raw === 8) return raw;
+    const raw = localStorage.getItem(GRADE_KEY);
+    if (raw !== null) {
+      const n = Number(raw);
+      if (Number.isInteger(n) && n >= 0 && n <= 12) return n as GradeLevel;
+    }
   } catch {
     // Ignore storage errors
   }

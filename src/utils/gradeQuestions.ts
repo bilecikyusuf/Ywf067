@@ -1,6 +1,6 @@
 import type {
   Difficulty,
-  GradeLevel,
+  LegacyGradeLevel,
   MathQuestion,
   MathTopic,
   QuestionOption,
@@ -510,7 +510,7 @@ function genGrade8(topic: MathTopic, difficulty: Difficulty, requireKeypad: bool
 }
 
 export function generateQuestionForOtherGrade(
-  grade: Exclude<GradeLevel, 7>,
+  grade: Exclude<LegacyGradeLevel, 7>,
   topic: MathTopic,
   difficulty: Difficulty,
   requireKeypad = false
@@ -521,7 +521,7 @@ export function generateQuestionForOtherGrade(
 }
 
 export function generateTrueFalseForOtherGrade(
-  grade: Exclude<GradeLevel, 7>,
+  grade: Exclude<LegacyGradeLevel, 7>,
   topic: MathTopic,
   difficulty: Difficulty
 ): TrueFalseQuestion {

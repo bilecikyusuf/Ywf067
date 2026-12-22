@@ -1,6 +1,6 @@
 import type {
   Difficulty,
-  GradeLevel,
+  LegacyGradeLevel,
   MatchCard,
   MathQuestion,
   MathTopic,
@@ -861,7 +861,7 @@ export function generateQuestion(
   topic: MathTopic,
   difficulty: Difficulty,
   requireKeypad = false,
-  grade: GradeLevel = 7
+  grade: LegacyGradeLevel = 7
 ): MathQuestion {
   if (grade !== 7) {
     return generateQuestionForOtherGrade(grade, topic, difficulty, requireKeypad);
@@ -899,7 +899,7 @@ export function generateQuestion(
 export function generateTrueFalseQuestion(
   topic: MathTopic,
   difficulty: Difficulty,
-  grade: GradeLevel = 7
+  grade: LegacyGradeLevel = 7
 ): TrueFalseQuestion {
   if (grade !== 7) {
     return generateTrueFalseForOtherGrade(grade, topic, difficulty);
@@ -1096,7 +1096,7 @@ export function generateMatchDeck(
   topic: MathTopic,
   difficulty: Difficulty,
   pairCount = 6,
-  grade: GradeLevel = 7
+  grade: LegacyGradeLevel = 7
 ): MatchCard[] {
   const usedLabels = new Set<string>();
   const cards: MatchCard[] = [];

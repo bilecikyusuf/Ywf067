@@ -8,7 +8,7 @@ import type {
   MatchCard,
   MathTopic,
 } from '../types/game';
-import { generateMatchDeck } from '../utils/mathGenerator';
+import { generateMatchDeckForUnits } from '../utils/allGradesGenerator';
 import {
   playMatchSound,
   playTapSound,
@@ -19,6 +19,7 @@ import {
 interface MatchArenaProps {
   grade: GradeLevel;
   topic: MathTopic;
+  selectedUnits?: string[];
   difficulty: Difficulty;
   settings: GameSettings;
   isPaused: boolean;
@@ -27,8 +28,8 @@ interface MatchArenaProps {
 
 const PAIR_COUNT = 6;
 
-export function MatchArena({ grade, topic, difficulty, settings, isPaused, onFinish }: MatchArenaProps) {
-  const [cards, setCards] = useState<MatchCard[]>(() => generateMatchDeck(topic, difficulty, PAIR_COUNT, grade));
+export function MatchArena({ grade, topic, selectedUnits, difficulty, settings, isPaused, onFinish }: MatchArenaProps) {
+  const [cards, setCards] = useState<MatchCard[]>(() => generateMatchDeckForUnits(grade, selectedUnits, difficulty, PAIR_COUNT));
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [mismatchIds, setMismatchIds] = useState<string[]>([]);
   const [moves, setMoves] = useState(0);
