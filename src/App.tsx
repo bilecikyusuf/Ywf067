@@ -57,14 +57,16 @@ import { SettingsModal } from './components/SettingsModal';
 import { HelpModal } from './components/HelpModal';
 import { ScoresModal } from './components/ScoresModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { GameLauncher } from './components/GameLauncher';
+import type { LauncherGameId } from './types/launcher';
 import heroImage from './assets/images/math_arena_hero_1797873394015.jpg';
 
 const ALL_MODES: GameMode[] = ['tug', 'buzzer', 'xox', 'solo', 'truefalse', 'match'];
 const ALL_TOPICS: MathTopic[] = ['mixed', 'integers', 'rational', 'equations', 'muldiv', 'arithmetic'];
 
 export default function App() {
-  // Always ask "Hangi sınıf?" before entering the game
-  const [screen, setScreen] = useState<GameScreen>('GRADE_SELECT');
+  // Open in the custom Game Launcher first so the user can pick Sayı Arenası or Game 2
+  const [screen, setScreen] = useState<GameScreen>('LAUNCHER');
   const [grade, setGrade] = useState<GradeLevel>(() => loadGrade());
   const [mode, setMode] = useState<GameMode>('tug');
   const [topic, setTopic] = useState<MathTopic>('mixed');
@@ -87,6 +89,16 @@ export default function App() {
     setSettings(next);
     saveSettings(next);
   }, []);
+
+  const launchGame = useCallback(
+    (id: LauncherGameId) => {
+      if (id === 'sayi-arenasi') {
+        playTapSound(settings.soundEnabled);
+        setScreen('GRADE_SELECT');
+      }
+    },
+    [settings.soundEnabled]
+  );
 
   const chooseGrade = (nextGrade: GradeLevel) => {
     playTapSound(settings.soundEnabled);
@@ -186,28 +198,49 @@ export default function App() {
         settings.boardLargeText ? 'board-large-text' : ''
       }`}
     >
-      {/* Top Bar */}
-      {screen === 'GRADE_SELECT' || screen === 'TITLE_MENU' ? (
-        <header className="w-full border-b border-slate-200/90 bg-white/90 backdrop-blur-xs">
-          <div className="max-w-7xl mx-auto px-5 sm:px-8 h-18 flex items-center justify-between gap-8">
-            <button
-              type="button"
-              onClick={() => setScreen('GRADE_SELECT')}
-              className="font-display text-2xl font-extrabold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Sayı Arenası
-            </button>
-
-            <nav className="hidden md:flex items-center gap-7 text-sm font-semibold text-slate-600">
-              {screen === 'TITLE_MENU' && (
+      {screen === 'LAUNCHER' ? (
+        <GameLauncher
+          grade={grade}
+          settings={settings}
+          scoresCount={scores.length}
+          isFullscreen={isFullscreen}
+          onLaunchGame={launchGame}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenScores={() => setScoresOpen(true)}
+          onOpenHelp={() => setHelpOpen(true)}
+          onToggleFullscreen={toggleFullscreen}
+        />
+      ) : (
+        <>
+          {/* Top Bar */}
+          {screen === 'GRADE_SELECT' || screen === 'TITLE_MENU' ? (
+            <header className="w-full border-b border-slate-200/90 bg-white/90 backdrop-blur-xs">
+              <div className="max-w-7xl mx-auto px-5 sm:px-8 h-18 flex items-center justify-between gap-8">
                 <button
                   type="button"
-                  onClick={() => setScreen('GRADE_SELECT')}
-                  className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  onClick={() => setScreen('LAUNCHER')}
+                  className="font-display text-2xl font-extrabold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Sınıf Değiştir
+                  Sayı Arenası
                 </button>
-              )}
+
+                <nav className="hidden md:flex items-center gap-7 text-sm font-semibold text-slate-600">
+                  <button
+                    type="button"
+                    onClick={() => setScreen('LAUNCHER')}
+                    className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    Oyun Merkezi
+                  </button>
+                  {screen === 'TITLE_MENU' && (
+                    <button
+                      type="button"
+                      onClick={() => setScreen('GRADE_SELECT')}
+                      className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      Sınıf Değiştir
+                    </button>
+                  )}
               <button
                 type="button"
                 onClick={() => setHelpOpen(true)}
@@ -372,6 +405,13 @@ export default function App() {
                   {settings.inputMode === 'touch' ? 'Akıllı Tahta (Dokunmatik)' : 'Fare ve Klavye'}
                 </span>
                 <span className="text-blue-700 underline underline-offset-4">Ayarlar</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setScreen('LAUNCHER')}
+                className="font-semibold hover:text-slate-900 cursor-pointer md:hidden"
+              >
+                Oyun Merkezi
               </button>
               <button
                 type="button"
@@ -544,7 +584,10 @@ export default function App() {
                   </button>
                 </div>
 
-                <div className="flex md:hidden items-center gap-5 text-sm font-semibold text-slate-600 pt-1">
+                <div className="flex flex-wrap md:hidden items-center gap-5 text-sm font-semibold text-slate-600 pt-1">
+                  <button type="button" onClick={() => setScreen('LAUNCHER')} className="cursor-pointer hover:text-slate-900">
+                    Oyun Merkezi
+                  </button>
                   <button type="button" onClick={() => setScreen('GRADE_SELECT')} className="cursor-pointer hover:text-slate-900">
                     Sınıf Değiştir
                   </button>
@@ -819,7 +862,9 @@ export default function App() {
             </div>
           </div>
         )}
-      </main>
+          </main>
+        </>
+      )}
 
       {/* Modals */}
       <SettingsModal

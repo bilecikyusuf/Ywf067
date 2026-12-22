@@ -7,7 +7,7 @@ function createWindow() {
     height: 820,
     minWidth: 960,
     minHeight: 640,
-    title: 'Sayı Arenası — Akıllı Tahta Matematik Oyunu',
+    title: 'Oyun Merkezi — Sayı Arenası',
     backgroundColor: '#f4f6f9',
     autoHideMenuBar: true,
     icon: path.join(__dirname, '..', 'public', 'pwa-512x512.png'),

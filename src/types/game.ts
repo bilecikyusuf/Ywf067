@@ -1,4 +1,4 @@
-export type GameScreen = 'GRADE_SELECT' | 'TITLE_MENU' | 'PLAYING' | 'PAUSED' | 'GAME_OVER';
+export type GameScreen = 'LAUNCHER' | 'GRADE_SELECT' | 'TITLE_MENU' | 'PLAYING' | 'PAUSED' | 'GAME_OVER';
 
 export type GradeLevel = 5 | 6 | 7 | 8;
 
