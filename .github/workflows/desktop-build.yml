@@ -99,4 +99,13 @@ jobs:
               --title "Sayi Arenasi - Indir (Windows EXE ve Pardus)" \
               --notes "Windows icin .exe (Tasinabilir = direkt acilir, Kurulum = bilgisayara kurar). Pardus (ETAP) akilli tahta icin .deb veya .AppImage dosyasini indirip acabilirsin." \
               --latest
+          OLD_ASSETS=$(gh release view en-guncel --repo "${{ github.repository }}" --json assets --jq '.assets[].name' || true)
+          if [ -n "$OLD_ASSETS" ]; then
+            echo "$OLD_ASSETS" | while IFS= read -r ASSET_NAME; do
+              if [ -n "$ASSET_NAME" ]; then
+                echo "Eski surum siliniyor: $ASSET_NAME"
+                gh release delete-asset en-guncel "$ASSET_NAME" --repo "${{ github.repository }}" --yes || true
+              fi
+            done
+          fi
           echo "$FILES" | xargs -d '\n' gh release upload en-guncel --repo "${{ github.repository }}" --clobber
