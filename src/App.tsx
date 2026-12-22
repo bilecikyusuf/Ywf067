@@ -21,6 +21,9 @@ import {
   ArrowRight,
   GraduationCap,
   BookOpenCheck,
+  Box,
+  ArrowUpDown,
+  Gamepad2,
 } from 'lucide-react';
 import {
   GRADE_UNITS,
@@ -55,6 +58,7 @@ import {
   saveSettings,
 } from './utils/storage';
 import { playTapSound } from './utils/sound';
+import { getWrongLog, resetWrongLog } from './utils/wrongTracker';
 import { TugArena } from './components/TugArena';
 import { BuzzerArena } from './components/BuzzerArena';
 import { XoxArena } from './components/XoxArena';
@@ -62,16 +66,37 @@ import { SoloArena } from './components/SoloArena';
 import { TrueFalseArena } from './components/TrueFalseArena';
 import { CardTfArena } from './components/CardTfArena';
 import { MatchArena } from './components/MatchArena';
+import { SnakeMathArena } from './components/SnakeMathArena';
+import { GorunumlerMode } from './components/geometry/GorunumlerMode';
+import { BirimMerdiveniMode } from './components/BirimMerdiveniMode';
 import { SettingsModal } from './components/SettingsModal';
 import { HelpModal } from './components/HelpModal';
 import { ScoresModal } from './components/ScoresModal';
+import {
+  TournamentModal,
+  advanceTournamentWinner,
+  createTournamentBracket,
+  type TournamentMode,
+  type TournamentState,
+} from './components/TournamentModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { GameLauncher } from './components/GameLauncher';
 import { SayiKralligiGame } from './components/rpg/SayiKralligiGame';
 import type { LauncherGameId } from './types/launcher';
 import heroImage from './assets/images/math_arena_hero_1797873394015.jpg';
 
-const ALL_MODES: GameMode[] = ['tug', 'buzzer', 'xox', 'solo', 'truefalse', 'cardtf', 'match'];
+const ALL_MODES: GameMode[] = [
+  'tug',
+  'buzzer',
+  'xox',
+  'solo',
+  'truefalse',
+  'cardtf',
+  'match',
+  'snake',
+  'views',
+  'ladder',
+];
 
 export default function App() {
   // Open in the custom Game Launcher first so the user can pick Sayı Arenası or Sayı Krallığı
@@ -90,6 +115,15 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [scoresOpen, setScoresOpen] = useState(false);
+  const [tournamentOpen, setTournamentOpen] = useState(false);
+  const [tournament, setTournament] = useState<TournamentState | null>(null);
+  const [activeTourMatch, setActiveTourMatch] = useState<{
+    round: number;
+    index: number;
+    teamA: string;
+    teamB: string;
+  } | null>(null);
+  const [showWrongReport, setShowWrongReport] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
 
@@ -154,7 +188,15 @@ export default function App() {
     if (screen !== 'PLAYING' && screen !== 'PAUSED') return;
     if (settingsOpen || helpOpen || scoresOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' || (settings.inputMode === 'desktop' && e.code === 'Space' && mode !== 'match')) {
+      if (
+        e.key === 'Escape' ||
+        (settings.inputMode === 'desktop' &&
+          e.code === 'Space' &&
+          mode !== 'match' &&
+          mode !== 'snake' &&
+          mode !== 'views' &&
+          mode !== 'ladder')
+      ) {
         e.preventDefault();
         setScreen((prev) => (prev === 'PLAYING' ? 'PAUSED' : 'PLAYING'));
       }
@@ -163,9 +205,12 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [helpOpen, mode, scoresOpen, screen, settings.inputMode, settingsOpen]);
 
-  const startGame = (nextMode?: GameMode) => {
+  const startGame = (nextMode?: GameMode, keepTournament = false) => {
     playTapSound(settings.soundEnabled);
+    if (!keepTournament) setActiveTourMatch(null);
     if (nextMode) setMode(nextMode);
+    resetWrongLog();
+    setShowWrongReport(false);
     setResult(null);
     setRunKey((k) => k + 1);
     setScreen('PLAYING');
@@ -178,6 +223,26 @@ export default function App() {
       const totalAttempts = gameResult.correctCount + gameResult.wrongCount;
       const accuracy = totalAttempts > 0 ? Math.round((gameResult.correctCount / totalAttempts) * 100) : 0;
       const isTeam = MODE_LABELS[gameResult.mode].isTeam;
+      const winnerLabel =
+        gameResult.winner === 'blue'
+          ? blueName
+          : gameResult.winner === 'red'
+          ? redName
+          : 'Berabere';
+
+      if (activeTourMatch && tournament) {
+        const matchWinner =
+          gameResult.winner === 'red' ? activeTourMatch.teamB : activeTourMatch.teamA;
+        setTournament(
+          advanceTournamentWinner(
+            tournament,
+            activeTourMatch.round,
+            activeTourMatch.index,
+            matchWinner
+          )
+        );
+      }
+
       const entry: HighScoreEntry = {
         id: `score_${Date.now()}`,
         grade: gameResult.grade,
@@ -188,17 +253,11 @@ export default function App() {
         score: gameResult.score,
         accuracy,
         date: new Date().toLocaleDateString('tr-TR'),
-        winner: isTeam
-          ? gameResult.winner === 'blue'
-            ? blueName
-            : gameResult.winner === 'red'
-            ? redName
-            : 'Berabere'
-          : undefined,
+        winner: isTeam ? winnerLabel : undefined,
       };
       setScores(saveHighScore(entry));
     },
-    [blueName, redName, unitSummary]
+    [activeTourMatch, blueName, redName, tournament, unitSummary]
   );
 
   const handleClearScores = () => {
@@ -206,7 +265,20 @@ export default function App() {
     setScores([]);
   };
 
-  const isPaused = screen === 'PAUSED' || settingsOpen || helpOpen || scoresOpen;
+  const handleCreateTournament = (teams: string[], tMode: TournamentMode) => {
+    playTapSound(settings.soundEnabled);
+    setTournament(createTournamentBracket(teams, tMode));
+  };
+
+  const handlePlayTourMatch = (round: number, index: number, teamA: string, teamB: string) => {
+    if (!tournament) return;
+    setActiveTourMatch({ round, index, teamA, teamB });
+    updateSettings({ ...settings, teamBlueName: teamA, teamRedName: teamB });
+    setTournamentOpen(false);
+    startGame(tournament.mode, true);
+  };
+
+  const isPaused = screen === 'PAUSED' || settingsOpen || helpOpen || scoresOpen || tournamentOpen;
 
   const modeIcons: Record<GameMode, typeof Users> = {
     tug: Users,
@@ -216,6 +288,9 @@ export default function App() {
     truefalse: CheckCircle2,
     cardtf: BookOpenCheck,
     match: Layers,
+    snake: Gamepad2,
+    views: Box,
+    ladder: ArrowUpDown,
   };
 
   return (
@@ -640,14 +715,23 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-4">
+                <div className="flex flex-wrap items-center gap-3">
                   <button
                     type="button"
                     onClick={() => startGame()}
-                    className="tactile-key inline-flex items-center justify-center gap-2.5 px-8 py-4 rounded-2xl bg-blue-700 hover:bg-blue-800 border-b-4 border-blue-950 text-white font-display text-xl font-bold cursor-pointer whitespace-nowrap"
+                    className="tactile-key inline-flex items-center justify-center gap-2.5 px-7 py-4 rounded-2xl bg-blue-700 hover:bg-blue-800 border-b-4 border-blue-950 text-white font-display text-xl font-bold cursor-pointer whitespace-nowrap"
                   >
                     <Play className="w-5 h-5 fill-current" />
                     <span>Oyunu Başlat</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setTournamentOpen(true)}
+                    className="tactile-key inline-flex items-center justify-center gap-2 px-5 py-4 rounded-2xl bg-amber-50 hover:bg-amber-100 border-2 border-b-4 border-amber-400 text-amber-950 font-display text-base font-extrabold cursor-pointer whitespace-nowrap"
+                  >
+                    <Trophy className="w-5 h-5 text-amber-600" />
+                    <span>Turnuva Modu</span>
                   </button>
 
                   <button
@@ -716,7 +800,7 @@ export default function App() {
               <div className="flex items-baseline justify-between gap-4">
                 <h2 className="font-display text-2xl font-bold text-slate-900">Tüm Oyun Modları</h2>
                 <span className="text-xs sm:text-sm text-slate-600">
-                  {getGradeLabel(grade)} · 3 Takım Modu · 4 Tek Oyunculu Mod
+                  {getGradeLabel(grade)} · 3 Takım Modu · 7 Tek Oyunculu / Etkinlik Modu
                 </span>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -728,9 +812,15 @@ export default function App() {
                     className="group flex flex-col items-start text-left rounded-2xl bg-white border border-slate-200 hover:border-blue-300 p-5 transition-colors cursor-pointer"
                   >
                     <div className="flex items-center gap-2 text-xs font-mono font-semibold text-slate-500 mb-2">
-                      <span>0{idx + 1}.</span>
+                      <span>{String(idx + 1).padStart(2, '0')}.</span>
                       <span aria-hidden="true">·</span>
-                      <span className="font-sans">{MODE_LABELS[m].isTeam ? '2 Takım' : 'Tek Oyunculu'}</span>
+                      <span className="font-sans">
+                        {m === 'views' || m === 'ladder'
+                          ? '3B / Etkinlik'
+                          : MODE_LABELS[m].isTeam
+                          ? '2 Takım'
+                          : 'Tek Oyunculu'}
+                      </span>
                     </div>
                     <h3 className="font-display text-xl font-bold text-slate-900 group-hover:text-blue-700 transition-colors">
                       {MODE_LABELS[m].title}
@@ -831,6 +921,24 @@ export default function App() {
                 onFinish={handleFinish}
               />
             )}
+            {mode === 'snake' && (
+              <SnakeMathArena
+                key={`snake_${grade}_${selectedUnits.join('_')}_${runKey}`}
+                grade={grade}
+                topic={topic}
+                selectedUnits={selectedUnits}
+                difficulty={difficulty}
+                settings={settings}
+                isPaused={isPaused}
+                onFinish={handleFinish}
+              />
+            )}
+            {mode === 'views' && (
+              <GorunumlerMode key={`views_${runKey}`} settings={settings} />
+            )}
+            {mode === 'ladder' && (
+              <BirimMerdiveniMode key={`ladder_${runKey}`} settings={settings} />
+            )}
 
             {screen === 'PAUSED' && !settingsOpen && !helpOpen && !scoresOpen && (
               <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]">
@@ -891,7 +999,7 @@ export default function App() {
                   : 'Süre Doldu!'}
               </h2>
               <p className="mt-2 text-sm text-slate-600">
-                {result.grade}. Sınıf · {MODE_LABELS[result.mode].title} · {getTopicLabel(result.grade, result.topic)} · {DIFFICULTY_LABELS[result.difficulty]}
+                {getGradeLabel(result.grade)} · {MODE_LABELS[result.mode].title} · {unitSummary || getTopicLabel(result.grade, result.topic)} · {DIFFICULTY_LABELS[result.difficulty]}
               </p>
 
               {MODE_LABELS[result.mode].isTeam ? (
@@ -942,18 +1050,74 @@ export default function App() {
                 </div>
               )}
 
+              {/* Expandable Wrong-Answer Summary Report */}
+              {(() => {
+                const wrongList = getWrongLog();
+                if (wrongList.length === 0) return null;
+                return (
+                  <div className="mt-6 text-left">
+                    <button
+                      type="button"
+                      onClick={() => setShowWrongReport((v) => !v)}
+                      className="w-full flex items-center justify-between px-4 py-2.5 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-xs sm:text-sm font-bold text-red-900 cursor-pointer"
+                    >
+                      <span>Yanlış Çözülen Sorular Karnesi ({wrongList.length})</span>
+                      <span>{showWrongReport ? 'Gizle' : 'İncele'}</span>
+                    </button>
+                    {showWrongReport && (
+                      <div className="mt-2 max-h-52 overflow-y-auto rounded-xl border border-slate-200 divide-y divide-slate-100 bg-white">
+                        {wrongList.map((item) => (
+                          <div key={item.id} className="px-3.5 py-2.5 text-xs flex flex-col gap-0.5">
+                            <div className="font-bold text-slate-900 flex items-center justify-between gap-2">
+                              <span>{item.prompt}</span>
+                              {item.actor && (
+                                <span className="text-[11px] font-semibold text-slate-500 shrink-0">
+                                  {item.actor}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap gap-3">
+                              <span className="text-red-700">Verilen: {item.given}</span>
+                              <span className="text-emerald-700 font-bold">Doğru: {item.correct}</span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3">
+                {activeTourMatch && tournament ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTourMatch(null);
+                      setScreen('TITLE_MENU');
+                      setTournamentOpen(true);
+                    }}
+                    className="tactile-key w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-xl bg-amber-500 hover:bg-amber-600 border-b-[3px] border-amber-700 text-white font-bold cursor-pointer whitespace-nowrap"
+                  >
+                    <Trophy className="w-4.5 h-4.5" />
+                    <span>Turnuva Tablosuna Dön</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => startGame()}
+                    className="tactile-key w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-xl bg-blue-700 hover:bg-blue-800 border-b-[3px] border-blue-950 text-white font-bold cursor-pointer whitespace-nowrap"
+                  >
+                    <RotateCcw className="w-4.5 h-4.5" />
+                    <span>Tekrar Oyna</span>
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => startGame()}
-                  className="tactile-key w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-xl bg-blue-700 hover:bg-blue-800 border-b-[3px] border-blue-950 text-white font-bold cursor-pointer whitespace-nowrap"
-                >
-                  <RotateCcw className="w-4.5 h-4.5" />
-                  <span>Tekrar Oyna</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setScreen('TITLE_MENU')}
+                  onClick={() => {
+                    setActiveTourMatch(null);
+                    setScreen('TITLE_MENU');
+                  }}
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-800 font-bold cursor-pointer whitespace-nowrap"
                 >
                   <Home className="w-4.5 h-4.5" />
@@ -980,6 +1144,14 @@ export default function App() {
         scores={scores}
         onClear={handleClearScores}
         onClose={() => setScoresOpen(false)}
+      />
+      <TournamentModal
+        open={tournamentOpen}
+        tournament={tournament}
+        onCreate={handleCreateTournament}
+        onPlayMatch={handlePlayTourMatch}
+        onReset={() => setTournament(null)}
+        onClose={() => setTournamentOpen(false)}
       />
       <OfflineIndicator />
     </div>

@@ -4,7 +4,7 @@
   "copyright": "Sayı Arenası Matematik Oyunu",
   "extraMetadata": {
     "name": "sayi-arenasi",
-    "version": "1.3.0",
+    "version": "1.6.0",
     "description": "Akilli tahta uyumlu 5-8. sinif matematik oyunu",
     "main": "electron/main.cjs",
     "author": {

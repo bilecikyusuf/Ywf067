@@ -18,6 +18,7 @@ import {
   playVictorySound,
   playWrongSound,
 } from '../utils/sound';
+import { recordWrongAnswer } from '../utils/wrongTracker';
 
 interface BuzzerArenaProps {
   grade: GradeLevel;
@@ -121,6 +122,12 @@ export function BuzzerArena({ grade, topic, selectedUnits, difficulty, settings,
         setFeedback({ type: 'correct', text: `${teamName} bildi! +20 puan` });
         advanceRound(nb, nr, nbc, nrc, wrongCount);
       } else {
+        recordWrongAnswer({
+          prompt: question.prompt,
+          given: opt.label,
+          correct: question.answerLabel,
+          actor: teamName,
+        });
         playWrongSound(settings.soundEnabled);
         const nw = wrongCount + 1;
         setWrongCount(nw);
@@ -154,6 +161,7 @@ export function BuzzerArena({ grade, topic, selectedUnits, difficulty, settings,
       feedback,
       isPaused,
       question.answerLabel,
+      question.prompt,
       redCorrect,
       redName,
       redScore,

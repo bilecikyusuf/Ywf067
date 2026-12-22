@@ -30,6 +30,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   answerMode: 'multiple',
   soundEnabled: true,
   roundDuration: 60,
+  questionTimerSec: 0,
   tugTarget: 5,
   boardLargeText: false,
   showFeedbackText: true,
@@ -48,6 +49,13 @@ export function loadSettings(): GameSettings {
       inputMode: parsed.inputMode === 'desktop' ? 'desktop' : 'touch',
       answerMode: parsed.answerMode === 'keypad' ? 'keypad' : 'multiple',
       roundDuration: parsed.roundDuration === 90 || parsed.roundDuration === 120 ? parsed.roundDuration : 60,
+      questionTimerSec:
+        parsed.questionTimerSec === 10 ||
+        parsed.questionTimerSec === 15 ||
+        parsed.questionTimerSec === 20 ||
+        parsed.questionTimerSec === 30
+          ? parsed.questionTimerSec
+          : 0,
       tugTarget: parsed.tugTarget === 7 || parsed.tugTarget === 9 ? parsed.tugTarget : 5,
       teamBlueName:
         typeof parsed.teamBlueName === 'string' && parsed.teamBlueName.trim()

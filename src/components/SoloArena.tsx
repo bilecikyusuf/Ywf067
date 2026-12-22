@@ -16,6 +16,7 @@ import {
   playVictorySound,
   playWrongSound,
 } from '../utils/sound';
+import { recordWrongAnswer } from '../utils/wrongTracker';
 import { TouchKeypad } from './TouchKeypad';
 
 interface SoloArenaProps {
@@ -40,8 +41,13 @@ export function SoloArena({ grade, topic, selectedUnits, difficulty, settings, i
   const [bestStreak, setBestStreak] = useState(0);
   const [feedback, setFeedback] = useState<{ type: 'correct' | 'wrong'; text: string; id: number } | null>(null);
   const [shake, setShake] = useState(false);
+  const [qTimer, setQTimer] = useState<number>(settings.questionTimerSec);
   const finishedRef = useRef(false);
   const feedbackSeq = useRef(0);
+
+  useEffect(() => {
+    setQTimer(settings.questionTimerSec);
+  }, [question.id, settings.questionTimerSec]);
 
   const statsRef = useRef({ score: 0, correct: 0, wrong: 0, bestStreak: 0 });
   statsRef.current = { score, correct, wrong, bestStreak };
@@ -79,7 +85,7 @@ export function SoloArena({ grade, topic, selectedUnits, difficulty, settings, i
   }, [difficulty, grade, isPaused, onFinish, settings.roundDuration, settings.soundEnabled, topic]);
 
   const handleResult = useCallback(
-    (isCorrect: boolean) => {
+    (isCorrect: boolean, givenLabel = '') => {
       if (isPaused || finishedRef.current) return;
       const fid = ++feedbackSeq.current;
       if (isCorrect) {
@@ -100,21 +106,43 @@ export function SoloArena({ grade, topic, selectedUnits, difficulty, settings, i
         setQuestion(generateGradeQuestion(grade, selectedUnits, difficulty, requireKeypad, topic));
         window.setTimeout(() => setFeedback((f) => (f?.id === fid ? null : f)), 800);
       } else {
+        recordWrongAnswer({
+          prompt: question.prompt,
+          given: givenLabel || 'Süre doldu',
+          correct: question.answerLabel,
+        });
         playWrongSound(settings.soundEnabled);
         setWrong((w) => w + 1);
         setStreak(0);
         setShake(true);
         setFeedback({ type: 'wrong', text: `Yanlış! Doğru cevap: ${question.answerLabel}`, id: fid });
         setInputVal('');
+        if (givenLabel === 'Süre doldu') {
+          setQuestion(generateGradeQuestion(grade, selectedUnits, difficulty, requireKeypad, topic));
+        }
         window.setTimeout(() => setShake(false), 300);
         window.setTimeout(() => setFeedback((f) => (f?.id === fid ? null : f)), 1200);
       }
     },
-    [difficulty, grade, isPaused, question.answerLabel, requireKeypad, settings.soundEnabled, streak, topic]
+    [difficulty, grade, isPaused, question.answerLabel, question.prompt, requireKeypad, selectedUnits, settings.soundEnabled, streak, topic]
   );
 
+  useEffect(() => {
+    if (settings.questionTimerSec <= 0 || isPaused || finishedRef.current) return;
+    const t = window.setInterval(() => {
+      setQTimer((prev) => {
+        if (prev <= 1) {
+          window.setTimeout(() => handleResult(false, 'Süre doldu'), 0);
+          return settings.questionTimerSec;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [handleResult, isPaused, settings.questionTimerSec]);
+
   const pickOption = useCallback(
-    (opt: QuestionOption) => handleResult(opt.label === question.answerLabel),
+    (opt: QuestionOption) => handleResult(opt.label === question.answerLabel, opt.label),
     [handleResult, question.answerLabel]
   );
 
@@ -122,7 +150,7 @@ export function SoloArena({ grade, topic, selectedUnits, difficulty, settings, i
     if (!inputVal || inputVal === '-') return;
     const parsed = Number(inputVal);
     if (Number.isNaN(parsed)) return;
-    handleResult(parsed === question.answer);
+    handleResult(parsed === question.answer, inputVal);
   }, [handleResult, inputVal, question.answer]);
 
   useEffect(() => {
@@ -207,6 +235,15 @@ export function SoloArena({ grade, topic, selectedUnits, difficulty, settings, i
           shake ? 'animate-shake' : ''
         }`}
       >
+        {settings.questionTimerSec > 0 && (
+          <div
+            className={`mb-2 text-xs font-mono font-bold tabular-nums ${
+              qTimer <= 3 ? 'text-red-600' : 'text-blue-700'
+            }`}
+          >
+            Soru süresi: {qTimer} sn
+          </div>
+        )}
         <div
           className={`font-display font-extrabold text-slate-900 text-center tabular-nums leading-tight ${
             question.prompt.length > 26

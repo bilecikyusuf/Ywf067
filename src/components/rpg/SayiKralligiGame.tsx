@@ -16,6 +16,11 @@ import {
   Settings,
   Compass,
   RotateCcw,
+  Trophy,
+  Heart,
+  Snowflake,
+  Flame,
+  PawPrint,
 } from 'lucide-react';
 import type { GameSettings } from '../../types/game';
 import {
@@ -28,10 +33,13 @@ import {
   type SchoolStage,
 } from '../../types/curriculum';
 import {
+  ACHIEVEMENTS,
   HAIR_COLORS,
   HAIR_STYLES,
   OUTFIT_COLORS,
+  PETS,
   PLAYER_SKILLS,
+  POTIONS,
   RPG_WORLDS,
   SHOP_ITEMS,
   buildQuest,
@@ -39,12 +47,14 @@ import {
   getEnemiesForWorld,
   xpNeededForLevel,
   type HeroGender,
+  type PotionId,
   type RpgEnemyTemplate,
   type RpgHeroSave,
 } from '../../types/rpg';
 import { loadRpgHero, resetRpgHero, saveRpgHero } from '../../utils/rpgStorage';
 import { playCorrectSound, playTapSound, playVictorySound } from '../../utils/sound';
-import { CuteHeroSprite } from './CuteSprite';
+import { CuteHeroSprite, CutePetSprite } from './CuteSprite';
+import { DailyAchievementsModal } from './DailyAchievementsModal';
 import { ElderDialoguePanel } from './ElderDialoguePanel';
 import { PortalModal } from './PortalModal';
 import { RpgBattleModal } from './RpgBattleModal';
@@ -75,7 +85,9 @@ export function SayiKralligiGame({
   const [activeBattle, setActiveBattle] = useState<RpgEnemyTemplate | null>(null);
   const [questDialogOpen, setQuestDialogOpen] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
+  const [shopTab, setShopTab] = useState<'equip' | 'pets' | 'potions'>('equip');
   const [skillsOpen, setSkillsOpen] = useState(false);
+  const [dailyModalOpen, setDailyModalOpen] = useState(false);
   const [portalOpen, setPortalOpen] = useState(false);
   const [rpgSettingsOpen, setRpgSettingsOpen] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -120,14 +132,31 @@ export function SayiKralligiGame({
     [hero.currentWorld]
   );
 
-  const worldEnemies = useMemo(() => getEnemiesForWorld(currentWorld), [currentWorld]);
+  const worldEnemies = useMemo(
+    () => getEnemiesForWorld(currentWorld).filter((e) => !hero.defeatedEnemyIds.includes(e.id)),
+    [currentWorld, hero.defeatedEnemyIds]
+  );
   const stats = useMemo(() => computeHeroStats(hero), [hero]);
   const xpNeed = xpNeededForLevel(hero.level);
   const unitSummary = formatSelectedUnitsSummary(hero.grade, hero.selectedUnits);
   const questReady = hero.quest.progress >= hero.quest.targetCount;
+  const readyBadgeCount = useMemo(() => {
+    const dReady = hero.dailyQuests.filter((q) => !q.claimed && q.progress >= q.target).length;
+    const aReady = ACHIEVEMENTS.filter(
+      (a) => !hero.claimedAchievements.includes(a.id) && a.check(hero)
+    ).length;
+    return dReady + aReady;
+  }, [hero]);
 
   const anyModalOpen = Boolean(
-    showCreator || activeBattle || questDialogOpen || shopOpen || skillsOpen || portalOpen || rpgSettingsOpen
+    showCreator ||
+      activeBattle ||
+      questDialogOpen ||
+      shopOpen ||
+      skillsOpen ||
+      dailyModalOpen ||
+      portalOpen ||
+      rpgSettingsOpen
   );
 
   const handleSelectTarget = useCallback(
@@ -177,6 +206,7 @@ export function SayiKralligiGame({
   };
 
   const handleBattleWin = (rewards: { xp: number; coins: number; sp: number; isBoss: boolean }) => {
+    const foughtEnemyId = activeBattle?.id;
     const foughtWorldId = activeBattle?.worldId ?? hero.currentWorld;
     setActiveBattle(null);
 
@@ -224,6 +254,25 @@ export function SayiKralligiGame({
         flashToast(`+${rewards.xp} XP · +${rewards.coins} Altın kazandın!`);
       }
 
+      const nextDailyQuests = prev.dailyQuests.map((dq) => {
+        if (dq.claimed) return dq;
+        if (dq.kind === 'win') {
+          return { ...dq, progress: Math.min(dq.target, dq.progress + 1) };
+        }
+        if (dq.kind === 'boss' && rewards.isBoss) {
+          return { ...dq, progress: Math.min(dq.target, dq.progress + 1) };
+        }
+        if (dq.kind === 'coins') {
+          return { ...dq, progress: Math.min(dq.target, dq.progress + rewards.coins) };
+        }
+        return dq;
+      });
+
+      const nextDefeatedEnemies =
+        foughtEnemyId && !prev.defeatedEnemyIds.includes(foughtEnemyId)
+          ? [...prev.defeatedEnemyIds, foughtEnemyId]
+          : prev.defeatedEnemyIds;
+
       return {
         ...prev,
         level,
@@ -234,7 +283,9 @@ export function SayiKralligiGame({
         bossesDefeated: prev.bossesDefeated + (rewards.isBoss ? 1 : 0),
         unlockedWorld: nextUnlocked,
         defeatedBossWorlds: nextDefeatedBoss,
+        defeatedEnemyIds: nextDefeatedEnemies,
         quest: nextQuest,
+        dailyQuests: nextDailyQuests,
       };
     });
   };
@@ -319,6 +370,95 @@ export function SayiKralligiGame({
       unlockedSkills: [...prev.unlockedSkills, skillId],
     }));
     flashToast(`${sk.name} yeteneği açıldı!`);
+  };
+
+  const buyOrEquipPet = (petId: string) => {
+    const pet = PETS.find((p) => p.id === petId);
+    if (!pet) return;
+    const owned = hero.ownedPets.includes(petId);
+    if (!owned && hero.coins < pet.price) {
+      flashToast('Yeterli altının yok! Canavar yenerek altın kazan.');
+      return;
+    }
+    playCorrectSound(settings.soundEnabled, 2);
+    updateHero((prev) => ({
+      ...prev,
+      coins: owned ? prev.coins : prev.coins - pet.price,
+      ownedPets: owned ? prev.ownedPets : [...prev.ownedPets, petId],
+      equippedPet: prev.equippedPet === petId ? null : petId,
+    }));
+    flashToast(
+      hero.equippedPet === petId
+        ? `${pet.name} dinlenmeye çekildi.`
+        : owned
+        ? `${pet.name} artık seninle yürüyor!`
+        : `${pet.name} satın alındı ve yanına geldi!`
+    );
+  };
+
+  const buyPotion = (potId: PotionId) => {
+    const pot = POTIONS.find((p) => p.id === potId);
+    if (!pot) return;
+    if (hero.coins < pot.price) {
+      flashToast('Yeterli altının yok!');
+      return;
+    }
+    playCorrectSound(settings.soundEnabled, 1);
+    updateHero((prev) => ({
+      ...prev,
+      coins: prev.coins - pot.price,
+      potions: {
+        ...prev.potions,
+        [potId]: (prev.potions[potId] ?? 0) + 1,
+      },
+    }));
+    flashToast(`${pot.name} çantana eklendi!`);
+  };
+
+  const handleUsePotion = (potId: PotionId) => {
+    updateHero((prev) => ({
+      ...prev,
+      potions: {
+        ...prev.potions,
+        [potId]: Math.max(0, (prev.potions[potId] ?? 0) - 1),
+      },
+    }));
+  };
+
+  const claimDailyQuest = (questId: string) => {
+    const dq = hero.dailyQuests.find((q) => q.id === questId);
+    if (!dq || dq.claimed || dq.progress < dq.target) return;
+    playVictorySound(settings.soundEnabled);
+    updateHero((prev) => {
+      let xp = prev.xp + dq.xpReward;
+      let level = prev.level;
+      while (xp >= xpNeededForLevel(level)) {
+        xp -= xpNeededForLevel(level);
+        level += 1;
+      }
+      return {
+        ...prev,
+        level,
+        xp,
+        coins: prev.coins + dq.coinReward,
+        dailyQuests: prev.dailyQuests.map((item) =>
+          item.id === questId ? { ...item, claimed: true } : item
+        ),
+      };
+    });
+    flashToast(`Günlük görev ödülü alındı: +${dq.xpReward} XP · +${dq.coinReward} Altın!`);
+  };
+
+  const claimAchievement = (achId: string) => {
+    const ach = ACHIEVEMENTS.find((a) => a.id === achId);
+    if (!ach || hero.claimedAchievements.includes(achId) || !ach.check(hero)) return;
+    playVictorySound(settings.soundEnabled);
+    updateHero((prev) => ({
+      ...prev,
+      coins: prev.coins + ach.coinReward,
+      claimedAchievements: [...prev.claimedAchievements, achId],
+    }));
+    flashToast(`Başarım ödülü: +${ach.coinReward} Altın!`);
   };
 
   const toggleUnit = (unitId: string) => {
@@ -741,7 +881,24 @@ export function SayiKralligiGame({
           </button>
           <button
             type="button"
-            onClick={() => setShopOpen(true)}
+            onClick={() => setDailyModalOpen(true)}
+            className="relative inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-xs sm:text-sm font-bold text-emerald-900 cursor-pointer"
+            title="Günlük Görevler ve Başarımlar"
+          >
+            <Trophy className="w-4 h-4" />
+            <span className="hidden lg:inline">Başarım</span>
+            {readyBadgeCount > 0 && (
+              <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-extrabold tabular-nums">
+                {readyBadgeCount}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShopTab('equip');
+              setShopOpen(true);
+            }}
             className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-xs sm:text-sm font-bold text-amber-900 cursor-pointer"
           >
             <ShoppingBag className="w-4 h-4" />
@@ -873,18 +1030,28 @@ export function SayiKralligiGame({
         onClose={() => setPortalOpen(false)}
       />
 
+      {/* Daily Quests & Achievements Modal */}
+      <DailyAchievementsModal
+        open={dailyModalOpen}
+        hero={hero}
+        onClaimDaily={claimDailyQuest}
+        onClaimAchievement={claimAchievement}
+        onClose={() => setDailyModalOpen(false)}
+      />
+
       {/* Battle Modal */}
       {activeBattle && (
         <RpgBattleModal
           hero={hero}
           enemy={activeBattle}
           settings={settings}
+          onUsePotion={handleUsePotion}
           onWin={handleBattleWin}
           onClose={() => setActiveBattle(null)}
         />
       )}
 
-      {/* Shop Modal */}
+      {/* Shop Modal (Ekipman · Evcil Hayvan · İksirler) */}
       {shopOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4"
@@ -897,10 +1064,10 @@ export function SayiKralligiGame({
             <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-200">
               <div>
                 <h2 className="font-display text-2xl font-extrabold text-slate-900">
-                  Kıyafet ve Ekipman Dükkanı
+                  Krallık Dükkanı
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-600">
-                  Aldığın her eşya 3D karakterinin üzerinde görünür ve güç kazandırır.
+                  Kıyafet, 3D evcil hayvan ve savaş iksirleriyle kahramanını güçlendir.
                 </p>
               </div>
               <div className="flex items-center gap-3">
@@ -918,51 +1085,174 @@ export function SayiKralligiGame({
               </div>
             </div>
 
-            <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {SHOP_ITEMS.map((item) => {
-                const owned = hero.ownedItems.includes(item.id);
-                const equipped =
-                  hero.equippedOutfit === item.id ||
-                  hero.equippedHat === item.id ||
-                  hero.equippedWeapon === item.id;
-                return (
-                  <div
-                    key={item.id}
-                    className={`rounded-2xl border-2 p-4 flex flex-col justify-between gap-3 ${
-                      equipped ? 'border-emerald-600 bg-emerald-50/40' : 'border-slate-200 bg-white'
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="w-4 h-4 rounded-full border border-slate-300 shrink-0"
-                          style={{ backgroundColor: item.color }}
-                        />
-                        <div className="font-display font-bold text-base text-slate-900">
-                          {item.name}
-                        </div>
-                      </div>
-                      <div className="mt-1 text-xs font-semibold text-slate-600">
-                        {item.description}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => buyOrEquipItem(item.id)}
-                      className={`py-2.5 rounded-xl text-sm font-bold cursor-pointer ${
-                        equipped
-                          ? 'bg-emerald-600 text-white'
-                          : owned
-                          ? 'bg-slate-900 text-white'
-                          : 'bg-amber-500 hover:bg-amber-600 text-white'
+            {/* Shop Tabs */}
+            <div className="mt-4 grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-100">
+              <button
+                type="button"
+                onClick={() => setShopTab('equip')}
+                className={`py-2 rounded-lg text-xs sm:text-sm font-bold cursor-pointer ${
+                  shopTab === 'equip' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                }`}
+              >
+                Ekipman
+              </button>
+              <button
+                type="button"
+                onClick={() => setShopTab('pets')}
+                className={`inline-flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs sm:text-sm font-bold cursor-pointer ${
+                  shopTab === 'pets' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                }`}
+              >
+                <PawPrint className="w-3.5 h-3.5 text-emerald-700" />
+                <span>Evcil Hayvan</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShopTab('potions')}
+                className={`py-2 rounded-lg text-xs sm:text-sm font-bold cursor-pointer ${
+                  shopTab === 'potions' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                }`}
+              >
+                İksirler
+              </button>
+            </div>
+
+            {shopTab === 'equip' && (
+              <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {SHOP_ITEMS.map((item) => {
+                  const owned = hero.ownedItems.includes(item.id);
+                  const equipped =
+                    hero.equippedOutfit === item.id ||
+                    hero.equippedHat === item.id ||
+                    hero.equippedWeapon === item.id;
+                  return (
+                    <div
+                      key={item.id}
+                      className={`rounded-2xl border-2 p-4 flex flex-col justify-between gap-3 ${
+                        equipped ? 'border-emerald-600 bg-emerald-50/40' : 'border-slate-200 bg-white'
                       }`}
                     >
-                      {equipped ? 'Giyili' : owned ? 'Giy' : `${item.price} Altın · Satın Al`}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span
+                            className="w-4 h-4 rounded-full border border-slate-300 shrink-0"
+                            style={{ backgroundColor: item.color }}
+                          />
+                          <div className="font-display font-bold text-base text-slate-900">
+                            {item.name}
+                          </div>
+                        </div>
+                        <div className="mt-1 text-xs font-semibold text-slate-600">
+                          {item.description}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => buyOrEquipItem(item.id)}
+                        className={`py-2.5 rounded-xl text-sm font-bold cursor-pointer ${
+                          equipped
+                            ? 'bg-emerald-600 text-white'
+                            : owned
+                            ? 'bg-slate-900 text-white'
+                            : 'bg-amber-500 hover:bg-amber-600 text-white'
+                        }`}
+                      >
+                        {equipped ? 'Giyili' : owned ? 'Giy' : `${item.price} Altın · Satın Al`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {shopTab === 'pets' && (
+              <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {PETS.map((pet) => {
+                  const owned = hero.ownedPets.includes(pet.id);
+                  const equipped = hero.equippedPet === pet.id;
+                  return (
+                    <div
+                      key={pet.id}
+                      className={`rounded-2xl border-2 p-4 flex flex-col justify-between gap-3 ${
+                        equipped ? 'border-emerald-600 bg-emerald-50/40' : 'border-slate-200 bg-white'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="w-14 h-14 rounded-2xl bg-sky-50 border border-slate-200 flex items-center justify-center shrink-0">
+                          <CutePetSprite kind={pet.kind} size={46} />
+                        </div>
+                        <div>
+                          <div className="font-display font-bold text-base text-slate-900">
+                            {pet.name}
+                          </div>
+                          <div className="mt-0.5 text-xs font-semibold text-slate-600">
+                            {pet.description}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => buyOrEquipPet(pet.id)}
+                        className={`py-2.5 rounded-xl text-sm font-bold cursor-pointer ${
+                          equipped
+                            ? 'bg-emerald-600 text-white'
+                            : owned
+                            ? 'bg-slate-900 text-white'
+                            : 'bg-amber-500 hover:bg-amber-600 text-white'
+                        }`}
+                      >
+                        {equipped ? 'Yanında (Çıkar)' : owned ? 'Yanına Al' : `${pet.price} Altın · Sahiplen`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {shopTab === 'potions' && (
+              <div className="mt-5 flex flex-col gap-3">
+                {POTIONS.map((pot) => {
+                  const qty = hero.potions[pot.id] ?? 0;
+                  const PotIcon =
+                    pot.id === 'potion_hp'
+                      ? Heart
+                      : pot.id === 'potion_freeze'
+                      ? Snowflake
+                      : Flame;
+                  return (
+                    <div
+                      key={pot.id}
+                      className="rounded-2xl border-2 border-slate-200 bg-white p-4 flex flex-wrap items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="w-12 h-12 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-center shrink-0">
+                          <PotIcon className="w-6 h-6" style={{ color: pot.color }} />
+                        </div>
+                        <div>
+                          <div className="font-display font-bold text-base text-slate-900">
+                            {pot.name}{' '}
+                            <span className="ml-1 text-xs font-extrabold text-blue-700 tabular-nums">
+                              (Çantanda: {qty})
+                            </span>
+                          </div>
+                          <div className="text-xs text-slate-600">{pot.description}</div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => buyPotion(pot.id)}
+                        className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold cursor-pointer tabular-nums shrink-0"
+                      >
+                        {pot.price} Altın · +1 Al
+                      </button>
+                    </div>
+                  );
+                })}
+                <p className="text-xs text-slate-500 pt-1">
+                  İksirleri savaş ekranında soruların üstündeki tuşlardan kullanabilirsin.
+                </p>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1108,8 +1398,29 @@ export function SayiKralligiGame({
                 </span>
               </button>
 
+              <button
+                type="button"
+                onClick={() => {
+                  const prefix = `w${currentWorld.id}_`;
+                  updateHero((prev) => ({
+                    ...prev,
+                    defeatedEnemyIds: prev.defeatedEnemyIds.filter((id) => !id.startsWith(prefix)),
+                  }));
+                  playTapSound(settings.soundEnabled);
+                  setRpgSettingsOpen(false);
+                  flashToast(`${currentWorld.name} dünyasındaki botlar yeniden çağrıldı!`);
+                }}
+                className="flex items-center justify-between rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-800 hover:bg-slate-50 cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <RotateCcw className="w-4 h-4 text-amber-600" />
+                  Bu Dünyanın Botlarını Yenile
+                </span>
+                <span className="text-xs font-semibold text-amber-700">Çağır</span>
+              </button>
+
               <p className="text-xs text-slate-500 leading-relaxed pt-1">
-                İlerlemen, seviyen, altınların, açtığın dünyalar ve karakter konumun oyundan çıktığında otomatik olarak kaydedilir.
+                İlerlemen, seviyen, altınların, açtığın dünyalar, yendiğin botlar ve karakter konumun oyundan çıktığında otomatik olarak kaydedilir.
               </p>
 
               {/* Safe Two-Step Reset */}

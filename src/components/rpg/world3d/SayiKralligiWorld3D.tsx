@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import type { RpgEnemyTemplate, RpgHeroSave, RpgWorldDef } from '../../../types/rpg';
+import { PETS, type RpgEnemyTemplate, type RpgHeroSave, type RpgWorldDef } from '../../../types/rpg';
 import {
   buildBiomeProp3D,
   buildCloud3D,
@@ -9,6 +9,7 @@ import {
   buildElder3D,
   buildEnemy3D,
   buildHero3D,
+  buildPet3D,
   buildPortal3D,
   buildShopStall3D,
   createGroundTexture,
@@ -47,6 +48,8 @@ const _targetCamPos = new THREE.Vector3();
 const _targetLook = new THREE.Vector3();
 const _currentLook = new THREE.Vector3();
 const _ndc = new THREE.Vector2();
+const _groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const _hitPoint = new THREE.Vector3();
 
 function detectSoftwareGl(): boolean {
   try {
@@ -89,6 +92,7 @@ export function SayiKralligiWorld3D({
 }: SayiKralligiWorld3DProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const labelRefs = useRef<Map<string, HTMLButtonElement | null>>(new Map());
+  const miniHeroRef = useRef<HTMLDivElement>(null);
   const [webglError, setWebglError] = useState(false);
 
   // Refs for latest props without tearing down WebGL scene
@@ -121,6 +125,7 @@ export function SayiKralligiWorld3D({
     hero.equippedOutfit ?? '',
     hero.equippedHat ?? '',
     hero.equippedWeapon ?? '',
+    hero.equippedPet ?? '',
   ].join('|');
 
   // Shared mutable scene handles
@@ -132,19 +137,26 @@ export function SayiKralligiWorld3D({
     z: THREE.MathUtils.clamp(hero.lastZ, -PLAY_LIMIT_Z + 1, PLAY_LIMIT_Z - 1),
   });
 
-  // Trigger world rebuild when worldId changes (skip initial mount so saved lastX/lastZ stays intact!)
+  const enemiesKey = enemies.map((e) => e.id).join(',');
+  const prevWorldIdRef = useRef(world.id);
+
+  // Trigger world rebuild when worldId or surviving enemies change (skip initial mount so saved lastX/lastZ stays intact!)
   useEffect(() => {
     if (firstWorldRenderRef.current) {
       firstWorldRenderRef.current = false;
+      prevWorldIdRef.current = world.id;
       return;
     }
     if (rebuildWorldFnRef.current) {
       rebuildWorldFnRef.current(world, enemies);
-      heroPosRef.current.x = -3.5;
-      heroPosRef.current.z = 1.5;
-      onCommitRef.current(-3.5, 1.5);
+      if (prevWorldIdRef.current !== world.id) {
+        prevWorldIdRef.current = world.id;
+        heroPosRef.current.x = -3.5;
+        heroPosRef.current.z = 1.5;
+        onCommitRef.current(-3.5, 1.5);
+      }
     }
-  }, [world.id]);
+  }, [world.id, enemiesKey]);
 
   // Trigger hero mesh rebuild when look/equipment changes
   useEffect(() => {
@@ -238,6 +250,42 @@ export function SayiKralligiWorld3D({
     let heroRig = buildHero3D(heroRef.current);
     heroRig.group.position.set(heroPosRef.current.x, 0, heroPosRef.current.z);
     scene.add(heroRig.group);
+
+    // Optional Equipped 3D Pet companion
+    let petRig: ReturnType<typeof buildPet3D> | null = null;
+    const petPos = new THREE.Vector3(heroPosRef.current.x - 1.35, 0, heroPosRef.current.z + 0.8);
+    const rebuildPet = (petId: string | null) => {
+      if (petRig) {
+        scene.remove(petRig.group);
+        disposeObject(petRig.group);
+        petRig = null;
+      }
+      if (!petId) return;
+      const petDef = PETS.find((p) => p.id === petId);
+      if (!petDef) return;
+      petRig = buildPet3D(petDef.kind);
+      petRig.group.position.copy(petPos);
+      scene.add(petRig.group);
+    };
+    rebuildPet(heroRef.current.equippedPet);
+
+    // Click / Tap-to-Walk ring marker
+    const walkTarget: { x: number; z: number } | null = { x: 0, z: 0 };
+    let hasWalkTarget = false;
+    const walkRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.45, 0.72, 24),
+      new THREE.MeshBasicMaterial({
+        color: '#fef08a',
+        transparent: true,
+        opacity: 0.88,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    walkRing.rotation.x = -Math.PI / 2;
+    walkRing.position.y = 0.08;
+    walkRing.visible = false;
+    scene.add(walkRing);
 
     let heroFacingYaw = Math.PI / 2;
 
@@ -437,6 +485,7 @@ export function SayiKralligiWorld3D({
       heroRig.group.position.set(heroPosRef.current.x, 0, heroPosRef.current.z);
       heroRig.group.rotation.y = heroFacingYaw;
       scene.add(heroRig.group);
+      rebuildPet(h.equippedPet);
     };
 
     if (!isSoftwareGl) {
@@ -464,7 +513,7 @@ export function SayiKralligiWorld3D({
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
 
-    // Direct tap/click raycasting on 3D NPCs / Bots / Portal
+    // Direct tap/click raycasting on 3D NPCs / Bots / Portal OR ground click-to-walk
     const raycaster = new THREE.Raycaster();
     const onCanvasPointerDown = (e: PointerEvent) => {
       if (pausedRef.current) return;
@@ -475,7 +524,20 @@ export function SayiKralligiWorld3D({
       const hits = raycaster.intersectObjects(clickableProxies, false);
       if (hits.length > 0) {
         const tgt = hits[0].object.userData.target as NearbyTargetInfo | undefined;
-        if (tgt) onSelectRef.current(tgt);
+        if (tgt) {
+          hasWalkTarget = false;
+          walkRing.visible = false;
+          onSelectRef.current(tgt);
+          return;
+        }
+      }
+      // Otherwise walk smoothly to the clicked ground position!
+      if (raycaster.ray.intersectPlane(_groundPlane, _hitPoint)) {
+        walkTarget.x = THREE.MathUtils.clamp(_hitPoint.x, -PLAY_LIMIT_X, PLAY_LIMIT_X);
+        walkTarget.z = THREE.MathUtils.clamp(_hitPoint.z, -PLAY_LIMIT_Z, PLAY_LIMIT_Z);
+        hasWalkTarget = true;
+        walkRing.position.set(walkTarget.x, 0.09, walkTarget.z);
+        walkRing.visible = true;
       }
     };
     renderer.domElement.addEventListener('pointerdown', onCanvasPointerDown);
@@ -541,7 +603,7 @@ export function SayiKralligiWorld3D({
       lastTime = now;
       elapsed += dt;
 
-      // 1. Movement input (disabled while modal open)
+      // 1. Movement input (Joystick, WASD, or Click/Tap-to-Walk)
       let vx = 0;
       let vz = 0;
       if (!pausedRef.current && !talkingRef.current) {
@@ -551,6 +613,26 @@ export function SayiKralligiWorld3D({
         if (keys.has('arrowright') || keys.has('d')) vx += 1;
         if (keys.has('arrowup') || keys.has('w')) vz -= 1;
         if (keys.has('arrowdown') || keys.has('s')) vz += 1;
+
+        if (Math.hypot(vx, vz) > 0.08) {
+          hasWalkTarget = false;
+          walkRing.visible = false;
+        } else if (hasWalkTarget && walkTarget) {
+          const dx = walkTarget.x - heroPosRef.current.x;
+          const dz = walkTarget.z - heroPosRef.current.z;
+          const d = Math.hypot(dx, dz);
+          if (d < 0.35) {
+            hasWalkTarget = false;
+            walkRing.visible = false;
+          } else {
+            vx = dx / d;
+            vz = dz / d;
+          }
+        }
+      }
+      if (walkRing.visible) {
+        const pulse = 1 + Math.sin(elapsed * 7) * 0.14;
+        walkRing.scale.set(pulse, pulse, 1);
       }
       const len = Math.hypot(vx, vz);
       const isMoving = len > 0.08;
@@ -583,6 +665,30 @@ export function SayiKralligiWorld3D({
 
       heroRig.group.position.set(heroPosRef.current.x, 0, heroPosRef.current.z);
       heroRig.group.rotation.y = heroFacingYaw;
+
+      // Update mini-map hero dot directly (no React re-render!)
+      if (miniHeroRef.current) {
+        const mx = ((heroPosRef.current.x + PLAY_LIMIT_X) / (PLAY_LIMIT_X * 2)) * 100;
+        const mz = ((heroPosRef.current.z + PLAY_LIMIT_Z) / (PLAY_LIMIT_Z * 2)) * 100;
+        miniHeroRef.current.style.left = `${THREE.MathUtils.clamp(mx, 4, 96)}%`;
+        miniHeroRef.current.style.top = `${THREE.MathUtils.clamp(mz, 4, 96)}%`;
+      }
+
+      // Smoothly follow hero with 3D Pet companion
+      if (petRig) {
+        const desiredX = heroPosRef.current.x - Math.sin(heroFacingYaw) * 1.45 - Math.cos(heroFacingYaw) * 1.05;
+        const desiredZ = heroPosRef.current.z - Math.cos(heroFacingYaw) * 1.45 + Math.sin(heroFacingYaw) * 1.05;
+        petPos.x = THREE.MathUtils.damp(petPos.x, desiredX, 5.2, dt);
+        petPos.z = THREE.MathUtils.damp(petPos.z, desiredZ, 5.2, dt);
+        petRig.group.position.set(petPos.x, 0, petPos.z);
+        petRig.group.rotation.y = heroFacingYaw;
+        petRig.body.position.y = Math.sin(elapsed * 4.2) * 0.16 + 0.15;
+        if (petRig.leftWing && petRig.rightWing) {
+          const flap = Math.sin(elapsed * 10) * 0.45;
+          petRig.leftWing.rotation.z = flap;
+          petRig.rightWing.rotation.z = -flap;
+        }
+      }
 
       // Cute hero walk / idle animation
       if (isMoving) {
@@ -817,6 +923,59 @@ export function SayiKralligiWorld3D({
             {e.name}
           </button>
         ))}
+      </div>
+
+      {/* Compact Real-Time Mini-Map (Top-Left below header) */}
+      <div
+        className="pointer-events-none hidden sm:block fixed top-18 left-3 sm:left-5 z-20 w-36 h-28 rounded-2xl bg-slate-900/75 border-2 border-white/80 shadow-lg overflow-hidden"
+        aria-label="Mini harita"
+      >
+        {/* Portal dot */}
+        <span
+          className="absolute w-2.5 h-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-sky-400 border border-white"
+          style={{
+            left: `${((PORTAL_POS.x + PLAY_LIMIT_X) / (PLAY_LIMIT_X * 2)) * 100}%`,
+            top: `${((PORTAL_POS.z + PLAY_LIMIT_Z) / (PLAY_LIMIT_Z * 2)) * 100}%`,
+          }}
+        />
+        {/* Bilge Dede dot */}
+        <span
+          className="absolute w-2.5 h-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-blue-500 border border-white"
+          style={{
+            left: `${((ELDER_POS.x + PLAY_LIMIT_X) / (PLAY_LIMIT_X * 2)) * 100}%`,
+            top: `${((ELDER_POS.z + PLAY_LIMIT_Z) / (PLAY_LIMIT_Z * 2)) * 100}%`,
+          }}
+        />
+        {/* Shop dot */}
+        <span
+          className="absolute w-2.5 h-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-amber-400 border border-white"
+          style={{
+            left: `${((SHOP_POS.x + PLAY_LIMIT_X) / (PLAY_LIMIT_X * 2)) * 100}%`,
+            top: `${((SHOP_POS.z + PLAY_LIMIT_Z) / (PLAY_LIMIT_Z * 2)) * 100}%`,
+          }}
+        />
+        {/* Enemy & Boss dots */}
+        {enemies.map((e) => (
+          <span
+            key={e.id}
+            className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full ${
+              e.isBoss ? 'w-3 h-3 bg-red-500 border border-amber-300' : 'w-1.5 h-1.5 bg-slate-200/90'
+            }`}
+            style={{
+              left: `${((e.x + PLAY_LIMIT_X) / (PLAY_LIMIT_X * 2)) * 100}%`,
+              top: `${((e.z + PLAY_LIMIT_Z) / (PLAY_LIMIT_Z * 2)) * 100}%`,
+            }}
+          />
+        ))}
+        {/* Live Hero dot */}
+        <div
+          ref={miniHeroRef}
+          className="absolute w-3 h-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-emerald-400 border-2 border-white shadow"
+          style={{ left: '50%', top: '50%' }}
+        />
+        <span className="absolute bottom-1 right-1.5 text-[9px] font-bold text-white/80 tracking-wide">
+          Harita
+        </span>
       </div>
     </div>
   );

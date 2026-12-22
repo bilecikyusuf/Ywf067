@@ -18,6 +18,7 @@ import {
   playVictorySound,
   playWrongSound,
 } from '../utils/sound';
+import { recordWrongAnswer } from '../utils/wrongTracker';
 
 interface XoxArenaProps {
   grade: GradeLevel;
@@ -138,6 +139,12 @@ export function XoxArena({ grade, topic, selectedUnits, difficulty, settings, is
           setTurn(nextTurn);
         }, 700);
       } else {
+        recordWrongAnswer({
+          prompt: cell.question.prompt,
+          given: opt.label,
+          correct: cell.question.answerLabel,
+          actor: currentName,
+        });
         playWrongSound(settings.soundEnabled);
         setWrongCount((w) => w + 1);
         setFeedback({

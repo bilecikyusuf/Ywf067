@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   SHOP_ITEMS,
   type EnemyKind,
+  type PetKind,
   type RpgHeroSave,
   type RpgWorldDef,
 } from '../../../types/rpg';
@@ -960,4 +961,129 @@ export function buildCloud3D(): THREE.Group {
     g.add(m);
   }
   return g;
+}
+
+export interface RiggedPet {
+  group: THREE.Group;
+  body: THREE.Group;
+  leftWing?: THREE.Mesh;
+  rightWing?: THREE.Mesh;
+}
+
+/**
+ * Cute 3D floating/walking pet companion following the hero.
+ */
+export function buildPet3D(kind: PetKind): RiggedPet {
+  const group = new THREE.Group();
+  addShadowDisc(group, 0.36, 0.28);
+
+  const body = new THREE.Group();
+  group.add(body);
+  const darkMat = makeMat('#0f172a', 0.3, 0.1);
+
+  if (kind === 'owl') {
+    const main = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 12), makeMat('#6366f1', 0.72, 0.05));
+    main.scale.set(1, 1.12, 0.92);
+    main.position.y = 0.55;
+    main.castShadow = true;
+    body.add(main);
+    const belly = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 10), makeMat('#e0e7ff', 0.8, 0));
+    belly.position.set(0, 0.48, 0.22);
+    body.add(belly);
+    const beak = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.18, 5), makeMat('#f59e0b', 0.5, 0.1));
+    beak.rotation.x = Math.PI / 2;
+    beak.position.set(0, 0.58, 0.36);
+    body.add(beak);
+    const eyeMat = makeMat('#fef08a', 0.2, 0.1, { emissive: '#fde047', emissiveIntensity: 0.4 });
+    const lE = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 8), eyeMat);
+    lE.position.set(-0.13, 0.66, 0.3);
+    body.add(lE);
+    const rE = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 8), eyeMat);
+    rE.position.set(0.13, 0.66, 0.3);
+    body.add(rE);
+    const wGeo = new THREE.BoxGeometry(0.28, 0.18, 0.05);
+    const wMat = makeMat('#4f46e5', 0.7, 0.05);
+    const leftWing = new THREE.Mesh(wGeo, wMat);
+    leftWing.position.set(-0.42, 0.6, 0);
+    body.add(leftWing);
+    const rightWing = new THREE.Mesh(wGeo, wMat);
+    rightWing.position.set(0.42, 0.6, 0);
+    body.add(rightWing);
+    return { group, body, leftWing, rightWing };
+  }
+
+  if (kind === 'cat') {
+    const fur = makeMat('#f59e0b', 0.72, 0.02);
+    const torso = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 12), fur);
+    torso.position.y = 0.36;
+    torso.scale.set(0.95, 0.9, 1.15);
+    torso.castShadow = true;
+    body.add(torso);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 12), fur);
+    head.position.set(0, 0.68, 0.18);
+    body.add(head);
+    for (const sx of [-0.16, 0.16]) {
+      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.22, 4), fur);
+      ear.position.set(sx, 0.96, 0.18);
+      body.add(ear);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.045, 6, 6), darkMat);
+      eye.position.set(sx * 0.65, 0.72, 0.42);
+      body.add(eye);
+    }
+    const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.35, 5, 8), fur);
+    tail.position.set(0, 0.56, -0.34);
+    tail.rotation.x = -0.5;
+    body.add(tail);
+    return { group, body };
+  }
+
+  if (kind === 'dragon_pet') {
+    const scaleMat = makeMat('#ef4444', 0.45, 0.15);
+    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 12), scaleMat);
+    orb.position.y = 0.7;
+    orb.castShadow = true;
+    body.add(orb);
+    const belly = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 10), makeMat('#fecaca', 0.7, 0));
+    belly.position.set(0, 0.64, 0.24);
+    body.add(belly);
+    const hornMat = makeMat('#fbbf24', 0.25, 0.8);
+    for (const sx of [-0.18, 0.18]) {
+      const h = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.2, 5), hornMat);
+      h.position.set(sx, 1.06, 0.04);
+      body.add(h);
+    }
+    const wGeo = new THREE.BoxGeometry(0.36, 0.2, 0.05);
+    const wMat = makeMat('#991b1b', 0.55, 0.1);
+    const leftWing = new THREE.Mesh(wGeo, wMat);
+    leftWing.position.set(-0.46, 0.78, -0.05);
+    body.add(leftWing);
+    const rightWing = new THREE.Mesh(wGeo, wMat);
+    rightWing.position.set(0.46, 0.78, -0.05);
+    body.add(rightWing);
+    return { group, body, leftWing, rightWing };
+  }
+
+  // fairy
+  const fairy = new THREE.Mesh(
+    new THREE.SphereGeometry(0.28, 12, 12),
+    makeMat('#ec4899', 0.3, 0.25, { emissive: '#ec4899', emissiveIntensity: 0.45 })
+  );
+  fairy.position.y = 0.95;
+  body.add(fairy);
+  const halo = new THREE.Mesh(
+    new THREE.TorusGeometry(0.22, 0.035, 6, 14),
+    makeMat('#fde047', 0.2, 0.8, { emissive: '#facc15', emissiveIntensity: 0.5 })
+  );
+  halo.rotation.x = Math.PI / 2;
+  halo.position.y = 1.32;
+  body.add(halo);
+  const wGeo = new THREE.BoxGeometry(0.42, 0.22, 0.04);
+  const wMat = makeMat('#bae6fd', 0.2, 0.2, { transparent: true, opacity: 0.78 });
+  const leftWing = new THREE.Mesh(wGeo, wMat);
+  leftWing.position.set(-0.38, 0.98, -0.08);
+  body.add(leftWing);
+  const rightWing = new THREE.Mesh(wGeo, wMat);
+  rightWing.position.set(0.38, 0.98, -0.08);
+  body.add(rightWing);
+  return { group, body, leftWing, rightWing };
 }

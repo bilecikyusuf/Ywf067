@@ -15,6 +15,7 @@ import {
   playVictorySound,
   playWrongSound,
 } from '../utils/sound';
+import { recordWrongAnswer } from '../utils/wrongTracker';
 
 interface CardTfArenaProps {
   grade: GradeLevel;
@@ -128,6 +129,11 @@ export function CardTfArena({
         playCorrectSound(settings.soundEnabled, nextStreak);
         setFeedback({ type: 'correct', text: 'Doğru! +100' });
       } else {
+        recordWrongAnswer({
+          prompt: activeQ.statement,
+          given: choice ? 'Doğru' : 'Yanlış',
+          correct: activeQ.isTrue ? 'Doğru' : 'Yanlış',
+        });
         playWrongSound(settings.soundEnabled);
         setFeedback({ type: 'wrong', text: activeQ.explanation });
       }

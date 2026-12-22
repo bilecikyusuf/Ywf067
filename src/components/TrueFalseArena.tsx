@@ -15,6 +15,7 @@ import {
   playVictorySound,
   playWrongSound,
 } from '../utils/sound';
+import { recordWrongAnswer } from '../utils/wrongTracker';
 
 interface TrueFalseArenaProps {
   grade: GradeLevel;
@@ -38,7 +39,12 @@ export function TrueFalseArena({ grade, topic, selectedUnits, difficulty, settin
   const [bestStreak, setBestStreak] = useState(0);
   const [feedback, setFeedback] = useState<{ type: 'correct' | 'wrong'; text: string } | null>(null);
   const [locked, setLocked] = useState(false);
+  const [qTimer, setQTimer] = useState<number>(settings.questionTimerSec);
   const finishedRef = useRef(false);
+
+  useEffect(() => {
+    setQTimer(settings.questionTimerSec);
+  }, [question.id, settings.questionTimerSec]);
 
   const statsRef = useRef({ score: 0, correct: 0, wrong: 0, bestStreak: 0 });
   statsRef.current = { score, correct, wrong, bestStreak };
@@ -90,6 +96,11 @@ export function TrueFalseArena({ grade, topic, selectedUnits, difficulty, settin
         setBestStreak((b) => Math.max(b, nextStreak));
         setFeedback({ type: 'correct', text: `Doğru! +${earned}` });
       } else {
+        recordWrongAnswer({
+          prompt: question.statement,
+          given: choice ? 'Doğru' : 'Yanlış',
+          correct: question.isTrue ? 'Doğru' : 'Yanlış',
+        });
         playWrongSound(settings.soundEnabled);
         setWrong((w) => w + 1);
         setStreak(0);
@@ -103,6 +114,27 @@ export function TrueFalseArena({ grade, topic, selectedUnits, difficulty, settin
     },
     [difficulty, grade, isPaused, locked, question, selectedUnits, settings.soundEnabled, streak]
   );
+
+  useEffect(() => {
+    if (settings.questionTimerSec <= 0 || isPaused || finishedRef.current || locked) return;
+    const t = window.setInterval(() => {
+      setQTimer((prev) => {
+        if (prev <= 1) {
+          recordWrongAnswer({
+            prompt: question.statement,
+            given: 'Süre doldu',
+            correct: question.isTrue ? 'Doğru' : 'Yanlış',
+          });
+          setWrong((w) => w + 1);
+          setStreak(0);
+          setQuestion(generateGradeTrueFalse(grade, selectedUnits, difficulty));
+          return settings.questionTimerSec;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [difficulty, grade, isPaused, locked, question.isTrue, question.statement, selectedUnits, settings.questionTimerSec]);
 
   useEffect(() => {
     if (settings.inputMode !== 'desktop' || isPaused) return;
@@ -181,6 +213,11 @@ export function TrueFalseArena({ grade, topic, selectedUnits, difficulty, settin
       <div className="relative bg-white rounded-3xl border border-slate-200 px-6 py-12 sm:py-16 flex flex-col items-center justify-center text-center min-h-[220px]">
         <div className="text-xs font-semibold text-slate-500 mb-3">
           Bu eşitlik doğru mu, yanlış mı?
+          {settings.questionTimerSec > 0 && (
+            <span className={`ml-2 font-mono font-bold tabular-nums ${qTimer <= 3 ? 'text-red-600' : 'text-blue-700'}`}>
+              ({qTimer} sn)
+            </span>
+          )}
         </div>
         <div
           className={`font-display font-extrabold text-slate-900 tabular-nums leading-tight ${

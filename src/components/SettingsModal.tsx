@@ -236,6 +236,28 @@ export function SettingsModal({ open, settings, onChange, onClose }: SettingsMod
             </div>
           </div>
 
+          <div className="flex flex-col gap-2.5">
+            <span className="text-sm font-bold text-slate-900">
+              Öğretmen Soru Süresi (Her soru için hız sınırı)
+            </span>
+            <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100">
+              {([0, 10, 15, 20, 30] as const).map((sec) => (
+                <button
+                  key={sec}
+                  type="button"
+                  onClick={() => update({ questionTimerSec: sec })}
+                  className={`flex-1 min-w-[68px] py-2.5 rounded-lg text-sm font-bold tabular-nums cursor-pointer transition-colors ${
+                    settings.questionTimerSec === sec
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {sec === 0 ? 'Sınırsız' : `${sec} sn`}
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* 5. TOGGLES */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
             <button

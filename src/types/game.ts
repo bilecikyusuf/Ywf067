@@ -20,7 +20,10 @@ export type GameMode =
   | 'solo'
   | 'truefalse'
   | 'cardtf'
-  | 'match';
+  | 'match'
+  | 'snake'
+  | 'views'
+  | 'ladder';
 
 export type InputMode = 'touch' | 'desktop';
 
@@ -43,6 +46,7 @@ export interface GameSettings {
   answerMode: AnswerMode;
   soundEnabled: boolean;
   roundDuration: 60 | 90 | 120;
+  questionTimerSec: 0 | 10 | 15 | 20 | 30;
   tugTarget: 5 | 7 | 9;
   boardLargeText: boolean;
   showFeedbackText: boolean;
@@ -222,6 +226,21 @@ export const MODE_LABELS: Record<GameMode, { title: string; subtitle: string; is
   match: {
     title: 'Sayı Eşleştir',
     subtitle: 'İşlem ve sonuç kartlarını eşleştirerek tahtayı temizle',
+    isTeam: false,
+  },
+  snake: {
+    title: 'Matematik Yılanı',
+    subtitle: 'Çarpım tablosu veya sınıf sorularıyla doğru yemi ye, yılanı büyüt',
+    isTeam: false,
+  },
+  views: {
+    title: 'Görünümler',
+    subtitle: '3B küp kur, 6 yön görünümünü gör ve kapanan küp (açınım) yap',
+    isTeam: false,
+  },
+  ladder: {
+    title: 'Birim Merdiveni',
+    subtitle: 'Uzunluk, alan, hacim, kütle ve sıvı birimlerini merdivenle dönüştür',
     isTeam: false,
   },
 };

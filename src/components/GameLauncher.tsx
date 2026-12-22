@@ -17,7 +17,7 @@ import { playTapSound } from '../utils/sound';
 import heroImage from '../assets/images/math_arena_hero_1797873394015.jpg';
 import secondGameImage from '../assets/images/sayi_kralligi_cover_1797962091297.jpg';
 
-const COVER_MAP: Record<LauncherGameId, string> = {
+const COVER_MAP: Partial<Record<LauncherGameId, string>> = {
   'sayi-arenasi': heroImage,
   'oyun-2': secondGameImage,
 };
@@ -151,7 +151,7 @@ export function GameLauncher({
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-stretch">
           <div className="lg:col-span-7 flex">
             <div className="relative w-full min-h-[260px] sm:min-h-[360px] rounded-3xl overflow-hidden border border-slate-200 bg-white">
-              {!failedImages[selected.id] ? (
+              {COVER_MAP[selected.id] && !failedImages[selected.id] ? (
                 <img
                   key={selected.id}
                   src={COVER_MAP[selected.id]}
@@ -160,10 +160,14 @@ export function GameLauncher({
                   onError={() =>
                     setFailedImages((prev) => ({ ...prev, [selected.id]: true }))
                   }
-                  className={`animate-pop-in w-full h-full object-cover lg:h-full ${
-                    selected.status === 'coming_soon' ? 'opacity-90' : ''
-                  }`}
+                  className="animate-pop-in w-full h-full object-cover lg:h-full"
                 />
+              ) : selected.id === 'oyun-3' ? (
+                <div className="w-full h-full flex items-center justify-center bg-slate-200 select-none">
+                  <span className="font-display text-[9rem] sm:text-[11rem] font-black text-slate-500 leading-none">
+                    ?
+                  </span>
+                </div>
               ) : (
                 <div className="w-full h-full flex flex-col items-center justify-center p-10 text-center bg-gradient-to-br from-blue-50 via-white to-red-50">
                   <Gamepad2 className="w-16 h-16 text-blue-700 mb-4" />
@@ -273,7 +277,7 @@ export function GameLauncher({
                 Oyunlarım
               </h2>
               <span className="text-sm text-slate-500 tabular-nums">
-                2 oyun hazır · Beta
+                2 oyun hazır · 1 oyun yakında
               </span>
             </div>
 
@@ -296,7 +300,7 @@ export function GameLauncher({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {LAUNCHER_GAMES.map((game) => {
               const active = game.id === selectedId;
               return (
@@ -320,7 +324,7 @@ export function GameLauncher({
                   }`}
                 >
                   <div className="w-32 sm:w-40 aspect-[16/9] rounded-xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0">
-                    {!failedImages[game.id] ? (
+                    {COVER_MAP[game.id] && !failedImages[game.id] ? (
                       <img
                         src={COVER_MAP[game.id]}
                         alt={game.coverAlt}
@@ -328,10 +332,14 @@ export function GameLauncher({
                         onError={() =>
                           setFailedImages((prev) => ({ ...prev, [game.id]: true }))
                         }
-                        className={`w-full h-full object-cover ${
-                          game.status === 'coming_soon' ? 'opacity-75 grayscale-[25%]' : ''
-                        }`}
+                        className="w-full h-full object-cover"
                       />
+                    ) : game.id === 'oyun-3' ? (
+                      <div className="w-full h-full flex items-center justify-center bg-slate-200 select-none">
+                        <span className="font-display text-5xl font-black text-slate-500 leading-none">
+                          ?
+                        </span>
+                      </div>
                     ) : (
                       <div className="w-full h-full flex items-center justify-center bg-blue-50 text-blue-700">
                         <Gamepad2 className="w-8 h-8" />
@@ -408,13 +416,13 @@ export function GameLauncher({
             <div className="flex items-start justify-between gap-4">
               <div>
                 <div className="text-xs font-semibold text-slate-500">
-                  02 · Hazırlanıyor
+                  03
                 </div>
                 <h2
                   id="game2-title"
                   className="mt-1 font-display text-2xl font-extrabold text-slate-900"
                 >
-                  2. Matematik Oyunu
+                  Yakında...
                 </h2>
               </div>
               <button
@@ -428,12 +436,7 @@ export function GameLauncher({
             </div>
 
             <p className="mt-4 text-sm text-slate-600 leading-relaxed">
-              Bu yuva 2. matematik oyunun için hazırlandı. Nasıl bir oyun istediğini
-              söylediğinde doğrudan buraya eklenecek ve tek dokunuşla açılacak.
-            </p>
-            <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-              Yeni oyun eklendiğinde hem Windows (`.exe`) hem Pardus paketine
-              otomatik olarak dahil edilir.
+              Yakında...
             </p>
 
             <div className="mt-6 flex justify-end">

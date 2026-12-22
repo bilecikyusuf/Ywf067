@@ -1,4 +1,4 @@
-export type LauncherGameId = 'sayi-arenasi' | 'oyun-2';
+export type LauncherGameId = 'sayi-arenasi' | 'oyun-2' | 'oyun-3';
 
 export type LauncherGameStatus = 'ready' | 'coming_soon';
 
@@ -21,13 +21,13 @@ export const LAUNCHER_GAMES: LauncherGameEntry[] = [
     title: 'Sayı Arenası',
     status: 'ready',
     statusLabel: 'Hazır',
-    meta: 'Anaokulu & 1–12. Sınıf · 7 Oyun Modu',
+    meta: 'Anaokulu & 1–12. Sınıf · 10 Oyun Modu',
     summary:
-      'Akıllı tahtada iki takım hâlinde veya tek başına oynayabileceğin hızlı matematik yarışması. Özel ünite seç, kartlı Doğru/Yanlış ve Halat Çekme ile yarış.',
+      'Akıllı tahtada iki takım hâlinde veya tek başına oynayabileceğin matematik yarışması. Görünümler & Kapanan Küp, Birim Merdiveni, Matematik Yılanı ve Turnuva Modu bir arada.',
     highlights: [
-      'Anaokulu, İlkokul (1–4), Ortaokul (5–8) ve Lise (9–12) tüm üniteler',
-      'Halat Çekme’de yanlış cevap rakibe puan verir + yeni Kart Doğru/Yanlış',
-      'Tek veya birden fazla ünite seçimi (örn. sadece 1 ve 3. ünite)',
+      'Görünümler (3B küp kurma, Kapanan Küp ve tüm sınıflara özel sınırsız Hızlı Test)',
+      'Yeni Matematik Yılanı (temalar, hız, portal duvarlar ve çarpım tablosu)',
+      '4/8 takımlı Turnuva Modu, Birim Merdiveni ve Yanlış Sorular Karnesi',
     ],
     coverAlt: 'Akıllı tahtada halat çekme matematik yarışı yapan öğrenciler illüstrasyonu',
   },
@@ -39,12 +39,23 @@ export const LAUNCHER_GAMES: LauncherGameEntry[] = [
     statusLabel: '3D · Beta',
     meta: 'Tam Ekran 3D · 15 Dünya · Otomatik Kayıt',
     summary:
-      'Kız veya erkek 3D karakterini oluştur, Bilge Dede’yle konuşup görev al, portaldan 15 farklı dünyaya ışınlan, botları ve Boss’ları yenerek güçlen.',
+      'Kız veya erkek 3D karakterini oluştur, evcil hayvanını seç, iksirlerini al, Bilge Dede’yle konuşup 15 dünyadaki botları ve Boss’ları yen.',
     highlights: [
-      'Tam ekran 3D dünya, 15 farklı diyar ve ışınlanma portalı',
-      'Kız/Erkek karakter seçimi, 6 bot + Boss ve yeni ekipmanlar',
-      'Animasyonlu Bilge Dede diyalogları ve ayarlardan sıfırlama',
+      'Yendiğin botlar ve Boss’lar haritadan kalkar (ayarlardan yenilenebilir)',
+      '3D evcil hayvan yoldaşlar, savaş iksirleri ve günlük görevler / başarımlar',
+      '15 dünya portalı, tıklayarak yürüme ve canlı mini harita',
     ],
     coverAlt: 'Güneşli köyde genç kahraman, bilge dede, mavi slime ve kırmızı ejderha illüstrasyonu',
+  },
+  {
+    id: 'oyun-3',
+    index: '03',
+    title: 'Yakında...',
+    status: 'coming_soon',
+    statusLabel: 'Yakında',
+    meta: 'Gizli',
+    summary: 'Yakında...',
+    highlights: ['Yakında...'],
+    coverAlt: 'Gri arka planda soru işareti',
   },
 ];

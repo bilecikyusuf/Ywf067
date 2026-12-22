@@ -164,6 +164,217 @@ export const SHOP_ITEMS: ShopItem[] = [
   },
 ];
 
+export type PetKind = 'owl' | 'cat' | 'dragon_pet' | 'fairy';
+
+export interface PetDef {
+  id: string;
+  kind: PetKind;
+  name: string;
+  description: string;
+  price: number;
+  color: string;
+  accent: string;
+  bonusHp: number;
+  bonusAtk: number;
+  xpPct: number;
+  coinPct: number;
+}
+
+export const PETS: PetDef[] = [
+  {
+    id: 'pet_owl',
+    kind: 'owl',
+    name: 'Minik Baykuş',
+    description: '+%15 XP, +15 Can',
+    price: 120,
+    color: '#6366f1',
+    accent: '#fef08a',
+    bonusHp: 15,
+    bonusAtk: 2,
+    xpPct: 15,
+    coinPct: 0,
+  },
+  {
+    id: 'pet_cat',
+    kind: 'cat',
+    name: 'Şanslı Kedi',
+    description: '+%20 Altın, +4 Güç',
+    price: 150,
+    color: '#f59e0b',
+    accent: '#fef3c7',
+    bonusHp: 10,
+    bonusAtk: 4,
+    xpPct: 0,
+    coinPct: 20,
+  },
+  {
+    id: 'pet_dragon',
+    kind: 'dragon_pet',
+    name: 'Yavru Ejder',
+    description: '+12 Güç, +%15 Altın',
+    price: 260,
+    color: '#ef4444',
+    accent: '#fbbf24',
+    bonusHp: 25,
+    bonusAtk: 12,
+    xpPct: 10,
+    coinPct: 15,
+  },
+  {
+    id: 'pet_fairy',
+    kind: 'fairy',
+    name: 'Yıldız Perisi',
+    description: '+45 Can, +%25 XP',
+    price: 380,
+    color: '#ec4899',
+    accent: '#fde047',
+    bonusHp: 45,
+    bonusAtk: 8,
+    xpPct: 25,
+    coinPct: 15,
+  },
+];
+
+export type PotionId = 'potion_hp' | 'potion_freeze' | 'potion_power';
+
+export interface PotionDef {
+  id: PotionId;
+  name: string;
+  description: string;
+  price: number;
+  color: string;
+}
+
+export const POTIONS: PotionDef[] = [
+  {
+    id: 'potion_hp',
+    name: 'Can İksiri',
+    description: 'Savaşta anında +60 can yeniler.',
+    price: 30,
+    color: '#10b981',
+  },
+  {
+    id: 'potion_freeze',
+    name: 'Buz İksiri',
+    description: 'Rakibin düşünme hızını yavaşlatır.',
+    price: 45,
+    color: '#0284c7',
+  },
+  {
+    id: 'potion_power',
+    name: 'Güç İksiri',
+    description: 'Bir sonraki saldırı hasarını 2 katına çıkarır.',
+    price: 50,
+    color: '#f97316',
+  },
+];
+
+export interface DailyQuest {
+  id: string;
+  title: string;
+  target: number;
+  progress: number;
+  kind: 'win' | 'boss' | 'coins';
+  xpReward: number;
+  coinReward: number;
+  claimed: boolean;
+}
+
+export function getTodayDateKey(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+    d.getDate()
+  ).padStart(2, '0')}`;
+}
+
+export function buildDailyQuests(): DailyQuest[] {
+  return [
+    {
+      id: 'dq_win3',
+      title: 'Günde 3 savaş kazan',
+      target: 3,
+      progress: 0,
+      kind: 'win',
+      xpReward: 75,
+      coinReward: 55,
+      claimed: false,
+    },
+    {
+      id: 'dq_boss1',
+      title: 'Bugün 1 Boss yen',
+      target: 1,
+      progress: 0,
+      kind: 'boss',
+      xpReward: 110,
+      coinReward: 85,
+      claimed: false,
+    },
+    {
+      id: 'dq_coins100',
+      title: 'Bugün 100 altın topla',
+      target: 100,
+      progress: 0,
+      kind: 'coins',
+      xpReward: 65,
+      coinReward: 60,
+      claimed: false,
+    },
+  ];
+}
+
+export interface AchievementDef {
+  id: string;
+  title: string;
+  description: string;
+  coinReward: number;
+  check: (hero: RpgHeroSave) => boolean;
+}
+
+export const ACHIEVEMENTS: AchievementDef[] = [
+  {
+    id: 'ach_first_win',
+    title: 'İlk Zafer',
+    description: 'İlk canavarını yen.',
+    coinReward: 40,
+    check: (h) => h.monstersDefeated + h.bossesDefeated >= 1,
+  },
+  {
+    id: 'ach_hunter_10',
+    title: 'Canavar Avcısı',
+    description: 'Toplam 10 canavar yen.',
+    coinReward: 100,
+    check: (h) => h.monstersDefeated >= 10,
+  },
+  {
+    id: 'ach_boss_3',
+    title: 'Boss Fatihi',
+    description: 'Toplam 3 Boss yen.',
+    coinReward: 150,
+    check: (h) => h.bossesDefeated >= 3,
+  },
+  {
+    id: 'ach_collector',
+    title: 'Koleksiyoncu',
+    description: '3 ekipman veya evcil hayvan al.',
+    coinReward: 90,
+    check: (h) => h.ownedItems.length + h.ownedPets.length >= 3,
+  },
+  {
+    id: 'ach_world_3',
+    title: 'Diyar Gezgini',
+    description: '3. Dünyanın portalını aç.',
+    coinReward: 120,
+    check: (h) => h.unlockedWorld >= 3,
+  },
+  {
+    id: 'ach_level_5',
+    title: 'Sayı Ustası',
+    description: 'Seviye 5’e ulaş.',
+    coinReward: 140,
+    check: (h) => h.level >= 5,
+  },
+];
+
 export interface PlayerSkill {
   id: string;
   name: string;
@@ -757,6 +968,13 @@ export interface RpgHeroSave {
   currentWorld: number;
   unlockedWorld: number;
   defeatedBossWorlds: number[];
+  defeatedEnemyIds: string[];
+  ownedPets: string[];
+  equippedPet: string | null;
+  potions: Record<PotionId, number>;
+  dailyDate: string;
+  dailyQuests: DailyQuest[];
+  claimedAchievements: string[];
   lastX: number;
   lastZ: number;
   quest: RpgQuest;
@@ -787,6 +1005,16 @@ export function computeHeroStats(hero: RpgHeroSave): {
       atk += item.bonusAtk;
       xpBonusPct += item.xpPct;
       coinBonusPct += item.coinPct;
+    }
+  }
+
+  if (hero.equippedPet) {
+    const pet = PETS.find((p) => p.id === hero.equippedPet);
+    if (pet) {
+      maxHp += pet.bonusHp;
+      atk += pet.bonusAtk;
+      xpBonusPct += pet.xpPct;
+      coinBonusPct += pet.coinPct;
     }
   }
   return { maxHp, atk, xpBonusPct, coinBonusPct };

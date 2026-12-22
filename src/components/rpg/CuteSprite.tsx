@@ -3,6 +3,7 @@ import {
   type EnemyKind,
   type HairStyle,
   type HeroGender,
+  type PetKind,
 } from '../../types/rpg';
 
 interface HeroSpriteProps {
@@ -441,3 +442,66 @@ export function CuteEnemySprite({
     </svg>
   );
 }
+
+export function CutePetSprite({
+  kind,
+  size = 56,
+}: {
+  kind: PetKind;
+  size?: number;
+}) {
+  if (kind === 'owl') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 80 80" aria-hidden="true">
+        <ellipse cx="40" cy="46" rx="22" ry="24" fill="#6366f1" stroke="#1e1b4b" strokeWidth="2.5" />
+        <ellipse cx="40" cy="52" rx="13" ry="14" fill="#e0e7ff" />
+        <polygon points="24,26 18,12 34,22" fill="#4f46e5" stroke="#1e1b4b" strokeWidth="2" />
+        <polygon points="56,26 62,12 46,22" fill="#4f46e5" stroke="#1e1b4b" strokeWidth="2" />
+        <circle cx="32" cy="38" r="6" fill="#fef08a" stroke="#1e1b4b" strokeWidth="2" />
+        <circle cx="48" cy="38" r="6" fill="#fef08a" stroke="#1e1b4b" strokeWidth="2" />
+        <circle cx="32" cy="38" r="2.5" fill="#0f172a" />
+        <circle cx="48" cy="38" r="2.5" fill="#0f172a" />
+        <polygon points="40,42 36,48 44,48" fill="#f59e0b" />
+      </svg>
+    );
+  }
+  if (kind === 'cat') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 80 80" aria-hidden="true">
+        <polygon points="22,34 18,14 34,24" fill="#f59e0b" stroke="#78350f" strokeWidth="2" />
+        <polygon points="58,34 62,14 46,24" fill="#f59e0b" stroke="#78350f" strokeWidth="2" />
+        <circle cx="40" cy="44" r="23" fill="#fbbf24" stroke="#78350f" strokeWidth="2.5" />
+        <circle cx="32" cy="42" r="3.5" fill="#0f172a" />
+        <circle cx="48" cy="42" r="3.5" fill="#0f172a" />
+        <ellipse cx="40" cy="48" rx="3.5" ry="2.5" fill="#fb7185" />
+        <path d="M35 53 Q40 57 45 53" stroke="#78350f" strokeWidth="2" fill="none" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (kind === 'dragon_pet') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 80 80" aria-hidden="true">
+        <path d="M22 42 L8 28 L18 52 Z" fill="#b91c1c" stroke="#450a0a" strokeWidth="2" />
+        <path d="M58 42 L72 28 L62 52 Z" fill="#b91c1c" stroke="#450a0a" strokeWidth="2" />
+        <circle cx="40" cy="44" r="22" fill="#ef4444" stroke="#7f1d1d" strokeWidth="2.5" />
+        <ellipse cx="40" cy="52" rx="12" ry="10" fill="#fecaca" />
+        <polygon points="30,24 26,12 36,20" fill="#fbbf24" />
+        <polygon points="50,24 54,12 44,20" fill="#fbbf24" />
+        <circle cx="32" cy="40" r="4" fill="#fef08a" stroke="#0f172a" strokeWidth="1.6" />
+        <circle cx="48" cy="40" r="4" fill="#fef08a" stroke="#0f172a" strokeWidth="1.6" />
+      </svg>
+    );
+  }
+  // fairy
+  return (
+    <svg width={size} height={size} viewBox="0 0 80 80" aria-hidden="true">
+      <ellipse cx="22" cy="38" rx="14" ry="8" transform="rotate(-24 22 38)" fill="#bae6fd" stroke="#0284c7" strokeWidth="1.8" />
+      <ellipse cx="58" cy="38" rx="14" ry="8" transform="rotate(24 58 38)" fill="#bae6fd" stroke="#0284c7" strokeWidth="1.8" />
+      <circle cx="40" cy="42" r="18" fill="#ec4899" stroke="#831843" strokeWidth="2.2" />
+      <circle cx="34" cy="40" r="3" fill="#ffffff" />
+      <circle cx="46" cy="40" r="3" fill="#ffffff" />
+      <circle cx="40" cy="20" r="5" fill="#fde047" />
+    </svg>
+  );
+}
+

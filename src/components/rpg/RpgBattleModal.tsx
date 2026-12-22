@@ -1,21 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Shield, Zap, Heart, Snowflake, Coins, X } from 'lucide-react';
+import { Shield, Zap, Heart, Snowflake, Coins, X, Flame } from 'lucide-react';
 import type { Difficulty, GameSettings, MathQuestion, QuestionOption } from '../../types/game';
 import {
   ENEMY_SKILLS,
+  PETS,
   PLAYER_SKILLS,
+  POTIONS,
   computeHeroStats,
+  type PotionId,
   type RpgEnemyTemplate,
   type RpgHeroSave,
 } from '../../types/rpg';
 import { generateGradeQuestion } from '../../utils/allGradesGenerator';
-import { playCorrectSound, playVictorySound, playWrongSound } from '../../utils/sound';
-import { CuteEnemySprite, CuteHeroSprite } from './CuteSprite';
+import { playCorrectSound, playTapSound, playVictorySound, playWrongSound } from '../../utils/sound';
+import { CuteEnemySprite, CuteHeroSprite, CutePetSprite } from './CuteSprite';
 
 interface RpgBattleModalProps {
   hero: RpgHeroSave;
   enemy: RpgEnemyTemplate;
   settings: GameSettings;
+  onUsePotion: (id: PotionId) => void;
   onWin: (rewards: { xp: number; coins: number; sp: number; isBoss: boolean }) => void;
   onClose: () => void;
 }
@@ -24,10 +28,12 @@ export function RpgBattleModal({
   hero,
   enemy,
   settings,
+  onUsePotion,
   onWin,
   onClose,
 }: RpgBattleModalProps) {
   const heroStats = computeHeroStats(hero);
+  const equippedPetDef = hero.equippedPet ? PETS.find((p) => p.id === hero.equippedPet) : null;
   const scaleFactor = 1 + (hero.level - 1) * 0.22;
   const enemyMaxHp = Math.round(enemy.baseHp * scaleFactor);
   const enemyAtk = Math.round(enemy.baseAtk * (1 + (hero.level - 1) * 0.16));
@@ -45,6 +51,7 @@ export function RpgBattleModal({
     hero.unlockedSkills[0] ?? 'star_strike'
   );
   const [slowNext, setSlowNext] = useState(false);
+  const [powerNext, setPowerNext] = useState(false);
   const [enemyProgress, setEnemyProgress] = useState(0); // 0..100
   const [banner, setBanner] = useState<{ text: string; tone: 'hero' | 'enemy' | 'info' } | null>(
     null
@@ -140,7 +147,9 @@ export function RpgBattleModal({
       if (opt.label === question.answerLabel) {
         const skill =
           PLAYER_SKILLS.find((s) => s.id === selectedSkillId) ?? PLAYER_SKILLS[0];
-        const dmg = Math.round(heroStats.atk * skill.damageMult);
+        const powerMult = powerNext ? 2 : 1;
+        const dmg = Math.round(heroStats.atk * skill.damageMult * powerMult);
+        if (powerNext) setPowerNext(false);
         playCorrectSound(settings.soundEnabled, 2);
         setEnemyHurt(true);
         setTimeout(() => setEnemyHurt(false), 320);
@@ -159,7 +168,7 @@ export function RpgBattleModal({
 
         setBanner({
           tone: 'hero',
-          text: `${skill.name}! ${enemy.name} −${dmg} Can${skill.heal > 0 ? ` · +${skill.heal} Şifa` : ''}`,
+          text: `${powerMult === 2 ? '2× Güçlü ' : ''}${skill.name}! ${enemy.name} −${dmg} Can${skill.heal > 0 ? ` · +${skill.heal} Şifa` : ''}`,
         });
 
         const nextEnemyHp = Math.max(0, enemyHpRef.current - dmg);
@@ -210,12 +219,35 @@ export function RpgBattleModal({
       heroStats.xpBonusPct,
       locked,
       outcome,
+      powerNext,
       question.answerLabel,
       selectedSkillId,
       settings.soundEnabled,
       triggerEnemyAttack,
     ]
   );
+
+  const handlePotionClick = (id: PotionId) => {
+    if (outcome !== 'playing' || locked || finishedRef.current) return;
+    const count = hero.potions[id] ?? 0;
+    if (count <= 0) return;
+    playTapSound(settings.soundEnabled);
+    onUsePotion(id);
+    if (id === 'potion_hp') {
+      const healed = Math.min(heroStats.maxHp, heroHpRef.current + 60);
+      heroHpRef.current = healed;
+      setHeroHp(healed);
+      setBanner({ tone: 'hero', text: 'Can İksiri içildi! +60 Can yenilendi.' });
+    } else if (id === 'potion_freeze') {
+      setSlowNext(true);
+      enemyProgressRef.current = Math.max(0, enemyProgressRef.current - 35);
+      setEnemyProgress(enemyProgressRef.current);
+      setBanner({ tone: 'info', text: 'Buz İksiri! Rakip yavaşladı.' });
+    } else if (id === 'potion_power') {
+      setPowerNext(true);
+      setBanner({ tone: 'hero', text: 'Güç İksiri! Sıradaki doğru cevabın 2× hasar vuracak!' });
+    }
+  };
 
   // Desktop keyboard shortcuts 1-4
   useEffect(() => {
@@ -276,17 +308,24 @@ export function RpgBattleModal({
                 />
               </div>
             </div>
-            <CuteHeroSprite
-              gender={hero.gender}
-              hairStyle={hero.hairStyle}
-              hairColor={hero.hairColor}
-              outfitColor={hero.outfitColor}
-              equippedOutfit={hero.equippedOutfit}
-              equippedHat={hero.equippedHat}
-              equippedWeapon={hero.equippedWeapon}
-              size={104}
-              hurt={heroHurt}
-            />
+            <div className="flex items-end justify-center gap-2">
+              {equippedPetDef && (
+                <div className="flex flex-col items-center -mb-0.5" title={equippedPetDef.name}>
+                  <CutePetSprite kind={equippedPetDef.kind} size={46} />
+                </div>
+              )}
+              <CuteHeroSprite
+                gender={hero.gender}
+                hairStyle={hero.hairStyle}
+                hairColor={hero.hairColor}
+                outfitColor={hero.outfitColor}
+                equippedOutfit={hero.equippedOutfit}
+                equippedHat={hero.equippedHat}
+                equippedWeapon={hero.equippedWeapon}
+                size={104}
+                hurt={heroHurt}
+              />
+            </div>
           </div>
 
           {/* Enemy Side */}
@@ -348,7 +387,7 @@ export function RpgBattleModal({
         {/* Battle States */}
         {outcome === 'playing' && (
           <>
-            {/* Player Skill Bar */}
+            {/* Player Skill Bar + Potions */}
             <div className="flex flex-wrap items-center justify-center gap-2">
               {PLAYER_SKILLS.filter((s) => hero.unlockedSkills.includes(s.id)).map((skill) => {
                 const active = selectedSkillId === skill.id;
@@ -375,6 +414,41 @@ export function RpgBattleModal({
                   >
                     <Icon className="w-4 h-4 shrink-0" style={{ color: skill.color }} />
                     <span>{skill.name}</span>
+                  </button>
+                );
+              })}
+
+              <span className="hidden sm:inline-block w-px h-6 bg-slate-200 mx-1" aria-hidden="true" />
+
+              {POTIONS.map((pot) => {
+                const qty = hero.potions[pot.id] ?? 0;
+                const PotIcon =
+                  pot.id === 'potion_hp'
+                    ? Heart
+                    : pot.id === 'potion_freeze'
+                    ? Snowflake
+                    : Flame;
+                const isArmed =
+                  (pot.id === 'potion_power' && powerNext) ||
+                  (pot.id === 'potion_freeze' && slowNext);
+                return (
+                  <button
+                    key={pot.id}
+                    type="button"
+                    disabled={qty <= 0 || locked}
+                    onClick={() => handlePotionClick(pot.id)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border-2 text-xs font-bold cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-default ${
+                      isArmed
+                        ? 'border-amber-500 bg-amber-50 text-amber-950'
+                        : 'border-slate-200 bg-slate-50 hover:bg-white text-slate-800'
+                    }`}
+                    title={pot.description}
+                  >
+                    <PotIcon className="w-3.5 h-3.5 shrink-0" style={{ color: pot.color }} />
+                    <span>{pot.name.replace(' İksiri', '')}</span>
+                    <span className="tabular-nums px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-[11px]">
+                      {qty}
+                    </span>
                   </button>
                 );
               })}

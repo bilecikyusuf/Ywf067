@@ -18,6 +18,7 @@ import {
   playVictorySound,
   playWrongSound,
 } from '../utils/sound';
+import { recordWrongAnswer } from '../utils/wrongTracker';
 import { TouchKeypad } from './TouchKeypad';
 
 interface TugArenaProps {
@@ -61,8 +62,18 @@ export function TugArena({ grade, topic, selectedUnits, difficulty, settings, is
   const [redShake, setRedShake] = useState(false);
   const [pullAnim, setPullAnim] = useState<TeamId | null>(null);
   const [elapsedSec, setElapsedSec] = useState(0);
+  const [blueQTimer, setBlueQTimer] = useState<number>(settings.questionTimerSec);
+  const [redQTimer, setRedQTimer] = useState<number>(settings.questionTimerSec);
   const finishedRef = useRef(false);
   const feedbackSeq = useRef(0);
+
+  useEffect(() => {
+    setBlueQTimer(settings.questionTimerSec);
+  }, [blueQ.id, settings.questionTimerSec]);
+
+  useEffect(() => {
+    setRedQTimer(settings.questionTimerSec);
+  }, [redQ.id, settings.questionTimerSec]);
 
   useEffect(() => {
     if (isPaused || finishedRef.current) return;
@@ -100,7 +111,7 @@ export function TugArena({ grade, topic, selectedUnits, difficulty, settings, is
   );
 
   const evaluateAnswer = useCallback(
-    (team: TeamId, isCorrect: boolean) => {
+    (team: TeamId, isCorrect: boolean, givenLabel = '') => {
       if (isPaused || finishedRef.current) return;
       if (team === 'blue' && blueLock) return;
       if (team === 'red' && redLock) return;
@@ -150,6 +161,14 @@ export function TugArena({ grade, topic, selectedUnits, difficulty, settings, is
           return Math.max(-target, Math.min(target, next));
         });
       } else {
+        // Log wrong answer for post-game report
+        const wrongQ = team === 'blue' ? blueQ : redQ;
+        recordWrongAnswer({
+          prompt: wrongQ.prompt,
+          given: givenLabel || 'Süre doldu',
+          correct: wrongQ.answerLabel,
+          actor: team === 'blue' ? blueName : redName,
+        });
         // Wrong answer gives +1 pull and +100 bonus score to the opponent!
         playWrongSound(settings.soundEnabled);
         playRopePullSound(settings.soundEnabled);
@@ -209,6 +228,7 @@ export function TugArena({ grade, topic, selectedUnits, difficulty, settings, is
     [
       blueLock,
       blueName,
+      blueQ,
       blueStats,
       difficulty,
       finishMatch,
@@ -216,6 +236,7 @@ export function TugArena({ grade, topic, selectedUnits, difficulty, settings, is
       isPaused,
       redLock,
       redName,
+      redQ,
       redStats,
       requireKeypad,
       selectedUnits,
@@ -225,10 +246,36 @@ export function TugArena({ grade, topic, selectedUnits, difficulty, settings, is
     ]
   );
 
+  // Optional Teacher Per-Question Countdown Timer
+  useEffect(() => {
+    if (settings.questionTimerSec <= 0 || isPaused || finishedRef.current) return;
+    const t = window.setInterval(() => {
+      if (!blueLock) {
+        setBlueQTimer((prev) => {
+          if (prev <= 1) {
+            window.setTimeout(() => evaluateAnswer('blue', false, 'Süre doldu'), 0);
+            return settings.questionTimerSec;
+          }
+          return prev - 1;
+        });
+      }
+      if (!redLock) {
+        setRedQTimer((prev) => {
+          if (prev <= 1) {
+            window.setTimeout(() => evaluateAnswer('red', false, 'Süre doldu'), 0);
+            return settings.questionTimerSec;
+          }
+          return prev - 1;
+        });
+      }
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [blueLock, evaluateAnswer, isPaused, redLock, settings.questionTimerSec]);
+
   const handleOptionPick = useCallback(
     (team: TeamId, opt: QuestionOption) => {
       const q = team === 'blue' ? blueQ : redQ;
-      evaluateAnswer(team, opt.label === q.answerLabel);
+      evaluateAnswer(team, opt.label === q.answerLabel, opt.label);
     },
     [blueQ, evaluateAnswer, redQ]
   );
@@ -239,7 +286,7 @@ export function TugArena({ grade, topic, selectedUnits, difficulty, settings, is
       const parsed = Number(raw);
       if (Number.isNaN(parsed)) return;
       const q = team === 'blue' ? blueQ : redQ;
-      evaluateAnswer(team, parsed === q.answer);
+      evaluateAnswer(team, parsed === q.answer, raw);
     },
     [blueInput, blueQ, evaluateAnswer, redInput, redQ]
   );
@@ -469,6 +516,11 @@ export function TugArena({ grade, topic, selectedUnits, difficulty, settings, is
               <span className="truncate">{blueName}</span>
             </div>
             <div className="flex items-center gap-3 text-sm text-blue-900 tabular-nums shrink-0">
+              {settings.questionTimerSec > 0 && (
+                <span className={`font-mono font-bold ${blueQTimer <= 3 ? 'text-red-600' : 'text-blue-800'}`}>
+                  {blueQTimer} sn
+                </span>
+              )}
               {blueStats.streak >= 2 && (
                 <span className="inline-flex items-center gap-1 font-bold text-amber-700">
                   <Flame className="w-4 h-4" />
@@ -546,6 +598,11 @@ export function TugArena({ grade, topic, selectedUnits, difficulty, settings, is
               <span className="truncate">{redName}</span>
             </div>
             <div className="flex items-center gap-3 text-sm text-red-900 tabular-nums shrink-0">
+              {settings.questionTimerSec > 0 && (
+                <span className={`font-mono font-bold ${redQTimer <= 3 ? 'text-red-600' : 'text-red-800'}`}>
+                  {redQTimer} sn
+                </span>
+              )}
               {redStats.streak >= 2 && (
                 <span className="inline-flex items-center gap-1 font-bold text-amber-700">
                   <Flame className="w-4 h-4" />
