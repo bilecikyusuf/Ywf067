@@ -38,12 +38,28 @@ export interface RiggedEnemy {
   rightWing?: THREE.Mesh;
 }
 
+let _useFastMaterials = false;
+
+export function setFastMaterialsMode(enabled: boolean): void {
+  _useFastMaterials = enabled;
+}
+
 function makeMat(
   color: string | number,
   roughness = 0.65,
   metalness = 0.05,
   extras?: Partial<THREE.MeshStandardMaterialParameters>
-): THREE.MeshStandardMaterial {
+): THREE.Material {
+  if (_useFastMaterials) {
+    return new THREE.MeshLambertMaterial({
+      color,
+      emissive: extras?.emissive ?? 0x000000,
+      emissiveIntensity: extras?.emissiveIntensity ?? 1,
+      transparent: extras?.transparent ?? false,
+      opacity: extras?.opacity ?? 1,
+      side: extras?.side ?? THREE.FrontSide,
+    });
+  }
   return new THREE.MeshStandardMaterial({
     color,
     roughness,
@@ -53,7 +69,7 @@ function makeMat(
 }
 
 function addShadowDisc(parent: THREE.Object3D, radius: number, opacity = 0.34): void {
-  const geo = new THREE.CircleGeometry(radius, 20);
+  const geo = new THREE.CircleGeometry(radius, 12);
   const mat = new THREE.MeshBasicMaterial({
     color: 0x0f172a,
     transparent: true,
@@ -74,7 +90,7 @@ export function createGroundTexture(
   accentHex: string,
   maxAnisotropy: number
 ): THREE.CanvasTexture {
-  const size = 512;
+  const size = _useFastMaterials ? 256 : 512;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -82,11 +98,12 @@ export function createGroundTexture(
   ctx.fillStyle = baseHex;
   ctx.fillRect(0, 0, size, size);
 
-  // Soft painterly patches for charming storybook feel
-  for (let i = 0; i < 95; i++) {
+  const patchCount = _useFastMaterials ? 48 : 95;
+  const scale = size / 512;
+  for (let i = 0; i < patchCount; i++) {
     const x = Math.random() * size;
     const y = Math.random() * size;
-    const r = 16 + Math.random() * 44;
+    const r = (16 + Math.random() * 44) * scale;
     ctx.fillStyle = i % 3 === 0 ? accentHex : baseHex;
     ctx.globalAlpha = 0.14 + Math.random() * 0.1;
     ctx.beginPath();
@@ -95,10 +112,11 @@ export function createGroundTexture(
   }
   ctx.globalAlpha = 0.08;
   ctx.fillStyle = '#ffffff';
-  for (let i = 0; i < 120; i++) {
+  const dotCount = _useFastMaterials ? 48 : 120;
+  for (let i = 0; i < dotCount; i++) {
     const x = Math.random() * size;
     const y = Math.random() * size;
-    ctx.fillRect(x, y, 4, 4);
+    ctx.fillRect(x, y, 3, 3);
   }
   ctx.globalAlpha = 1;
 
@@ -107,7 +125,7 @@ export function createGroundTexture(
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(5, 5);
-  tex.anisotropy = Math.min(8, maxAnisotropy);
+  tex.anisotropy = _useFastMaterials ? 1 : Math.min(8, maxAnisotropy);
   return tex;
 }
 

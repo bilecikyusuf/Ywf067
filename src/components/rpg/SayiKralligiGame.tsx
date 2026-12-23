@@ -58,7 +58,23 @@ import { DailyAchievementsModal } from './DailyAchievementsModal';
 import { ElderDialoguePanel } from './ElderDialoguePanel';
 import { PortalModal } from './PortalModal';
 import { RpgBattleModal } from './RpgBattleModal';
-import { SayiKralligiWorld3D, type NearbyTargetInfo } from './world3d/SayiKralligiWorld3D';
+import {
+  SayiKralligiWorld3D,
+  type GraphicsQuality,
+  type NearbyTargetInfo,
+} from './world3d/SayiKralligiWorld3D';
+
+const RPG_GFX_STORAGE_KEY = 'sayi_arenasi_rpg_gfx_v1';
+
+function loadInitialGraphicsQuality(): GraphicsQuality {
+  try {
+    const saved = window.localStorage.getItem(RPG_GFX_STORAGE_KEY);
+    if (saved === 'fast' || saved === 'high') return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return 'fast';
+}
 
 interface SayiKralligiGameProps {
   settings: GameSettings;
@@ -93,6 +109,24 @@ export function SayiKralligiGame({
   const [confirmReset, setConfirmReset] = useState(false);
   const [portalFlashing, setPortalFlashing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality>(() =>
+    loadInitialGraphicsQuality()
+  );
+
+  const handleSetGraphicsQuality = (q: GraphicsQuality) => {
+    setGraphicsQuality(q);
+    try {
+      window.localStorage.setItem(RPG_GFX_STORAGE_KEY, q);
+    } catch {
+      // ignore storage errors
+    }
+    playTapSound(settings.soundEnabled);
+    flashToast(
+      q === 'fast'
+        ? 'FPS Boost (Akıcı Tahta Modu) açıldı!'
+        : 'Yüksek Kalite (Gölge & Yansıma) açıldı!'
+    );
+  };
 
   // Virtual joystick refs & knob state
   const joyVecRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -801,6 +835,7 @@ export function SayiKralligiGame({
         questReady={questReady}
         talkingToElder={questDialogOpen}
         paused={anyModalOpen}
+        graphicsQuality={graphicsQuality}
         joyVecRef={joyVecRef}
         onNearbyChange={setNearbyTarget}
         onSelectTarget={handleSelectTarget}
@@ -1381,6 +1416,37 @@ export function SayiKralligiGame({
                   <Keyboard className="w-4 h-4" />
                   <span>Klavye</span>
                 </button>
+              </div>
+
+              {/* Graphics Quality / FPS Boost Toggle */}
+              <div className="flex flex-col gap-1.5">
+                <span className="text-xs font-bold text-slate-600">
+                  Grafik Modu (Tahta için Akıcı önerilir)
+                </span>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => handleSetGraphicsQuality('fast')}
+                    className={`py-2.5 rounded-xl border-2 text-xs sm:text-sm font-extrabold cursor-pointer ${
+                      graphicsQuality === 'fast'
+                        ? 'border-emerald-600 bg-emerald-50 text-emerald-950'
+                        : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    Akıcı (FPS+)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSetGraphicsQuality('high')}
+                    className={`py-2.5 rounded-xl border-2 text-xs sm:text-sm font-extrabold cursor-pointer ${
+                      graphicsQuality === 'high'
+                        ? 'border-blue-700 bg-blue-50 text-blue-950'
+                        : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    Yüksek Kalite
+                  </button>
+                </div>
               </div>
 
               {/* Sound Toggle */}

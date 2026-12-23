@@ -13,6 +13,7 @@ import {
   buildPortal3D,
   buildShopStall3D,
   createGroundTexture,
+  setFastMaterialsMode,
 } from './builders';
 
 export interface NearbyTargetInfo {
@@ -21,6 +22,8 @@ export interface NearbyTargetInfo {
   enemy?: RpgEnemyTemplate;
 }
 
+export type GraphicsQuality = 'fast' | 'high';
+
 interface SayiKralligiWorld3DProps {
   hero: RpgHeroSave;
   world: RpgWorldDef;
@@ -28,6 +31,7 @@ interface SayiKralligiWorld3DProps {
   questReady: boolean;
   talkingToElder: boolean;
   paused: boolean;
+  graphicsQuality: GraphicsQuality;
   joyVecRef: React.MutableRefObject<{ x: number; y: number }>;
   onNearbyChange: (target: NearbyTargetInfo | null) => void;
   onSelectTarget: (target: NearbyTargetInfo) => void;
@@ -85,6 +89,7 @@ export function SayiKralligiWorld3D({
   questReady,
   talkingToElder,
   paused,
+  graphicsQuality,
   joyVecRef,
   onNearbyChange,
   onSelectTarget,
@@ -170,12 +175,15 @@ export function SayiKralligiWorld3D({
     if (!container) return;
 
     const isSoftwareGl = detectSoftwareGl();
+    const fastMode = graphicsQuality === 'fast' || isSoftwareGl;
+    setFastMaterialsMode(fastMode);
 
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: !isSoftwareGl,
+        antialias: !fastMode,
         powerPreference: 'high-performance',
+        stencil: false,
       });
     } catch {
       setWebglError(true);
@@ -183,36 +191,42 @@ export function SayiKralligiWorld3D({
     }
 
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
-    renderer.shadowMap.enabled = !isSoftwareGl;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
+    renderer.toneMapping = fastMode ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+    if (!fastMode) renderer.toneMappingExposure = 1.08;
+    // Cap pixel ratio aggressively in fast mode for 4K smartboards (up to 4x fewer pixels!)
+    renderer.setPixelRatio(fastMode ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.shadowMap.enabled = !fastMode;
+    if (!fastMode) {
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    }
+
+    let viewportW = container.clientWidth || window.innerWidth;
+    let viewportH = Math.max(1, container.clientHeight || window.innerHeight);
+    renderer.setSize(viewportW, viewportH);
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environment = envTex;
-    pmremGenerator.dispose();
+    let envTex: THREE.Texture | null = null;
+    if (!fastMode) {
+      const pmremGenerator = new THREE.PMREMGenerator(renderer);
+      envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+      scene.environment = envTex;
+      pmremGenerator.dispose();
+    }
 
-    const aspect =
-      (container.clientWidth || window.innerWidth) /
-      Math.max(1, container.clientHeight || window.innerHeight);
-    const camera = new THREE.PerspectiveCamera(44, aspect, 0.2, 160);
+    const camera = new THREE.PerspectiveCamera(44, viewportW / viewportH, 0.2, 140);
     camera.position.set(heroPosRef.current.x, 12.5, heroPosRef.current.z + 17);
     _currentLook.set(heroPosRef.current.x, 1.2, heroPosRef.current.z);
     camera.lookAt(_currentLook);
 
-    // 3-point warm/cool lighting rig
-    const hemi = new THREE.HemisphereLight('#dff3ff', '#6b8c4a', 0.92);
+    // Bright cartoon 3-point lighting rig (looks vivid without expensive PBR env cubemap)
+    const hemi = new THREE.HemisphereLight('#e0f2fe', '#6b8c4a', fastMode ? 1.15 : 0.92);
     scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight('#fff5da', 1.65);
+    const sun = new THREE.DirectionalLight('#fff5da', fastMode ? 1.35 : 1.65);
     sun.position.set(16, 26, 18);
-    sun.castShadow = !isSoftwareGl;
+    sun.castShadow = !fastMode;
     if (sun.castShadow) {
       sun.shadow.mapSize.set(1024, 1024);
       sun.shadow.camera.near = 4;
@@ -226,7 +240,7 @@ export function SayiKralligiWorld3D({
     }
     scene.add(sun);
 
-    const rim = new THREE.DirectionalLight('#c4e6ff', 0.55);
+    const rim = new THREE.DirectionalLight('#c4e6ff', fastMode ? 0.38 : 0.55);
     rim.position.set(-18, 12, -16);
     scene.add(rim);
 
@@ -327,24 +341,55 @@ export function SayiKralligiWorld3D({
       hemi.color.set(w.skyColor);
       hemi.groundColor.set(w.hillColor);
 
+      const makeWorldMat = (params: {
+        color: string | number;
+        map?: THREE.Texture | null;
+        roughness?: number;
+        metalness?: number;
+        polygonOffset?: boolean;
+        polygonOffsetFactor?: number;
+        polygonOffsetUnits?: number;
+      }) =>
+        fastMode
+          ? new THREE.MeshLambertMaterial({
+              color: params.color,
+              map: params.map ?? undefined,
+              polygonOffset: params.polygonOffset,
+              polygonOffsetFactor: params.polygonOffsetFactor,
+              polygonOffsetUnits: params.polygonOffsetUnits,
+            })
+          : new THREE.MeshStandardMaterial({
+              color: params.color,
+              map: params.map ?? undefined,
+              roughness: params.roughness ?? 0.9,
+              metalness: params.metalness ?? 0,
+              polygonOffset: params.polygonOffset,
+              polygonOffsetFactor: params.polygonOffsetFactor,
+              polygonOffsetUnits: params.polygonOffsetUnits,
+            });
+
       // Extended outdoor ground plane fading into horizon fog
       groundTexture = createGroundTexture(
         w.groundColor,
         w.hillColor,
-        renderer.capabilities.getMaxAnisotropy()
+        fastMode ? 1 : renderer.capabilities.getMaxAnisotropy()
       );
-      const groundMat = new THREE.MeshStandardMaterial({
+      const groundMat = makeWorldMat({
+        color: '#ffffff',
         map: groundTexture,
         roughness: 0.92,
         metalness: 0.02,
       });
-      const ground = new THREE.Mesh(new THREE.CircleGeometry(72, 48), groundMat);
+      const ground = new THREE.Mesh(
+        new THREE.CircleGeometry(72, fastMode ? 28 : 48),
+        groundMat
+      );
       ground.rotation.x = -Math.PI / 2;
-      ground.receiveShadow = true;
+      ground.receiveShadow = !fastMode;
       worldGroup.add(ground);
 
       // Stylized paths connecting village, portal & boss arena
-      const pathMat = new THREE.MeshStandardMaterial({
+      const pathMat = makeWorldMat({
         color: w.pathColor,
         roughness: 0.9,
         metalness: 0.0,
@@ -354,34 +399,40 @@ export function SayiKralligiWorld3D({
       });
       const mainRoad = new THREE.Mesh(new THREE.BoxGeometry(25, 0.08, 3.4), pathMat);
       mainRoad.position.set(2.5, 0.04, 0.4);
-      mainRoad.receiveShadow = true;
+      mainRoad.receiveShadow = !fastMode;
       worldGroup.add(mainRoad);
 
       const villageRoad = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.08, 12), pathMat);
       villageRoad.position.set(-6.8, 0.04, 1.8);
-      villageRoad.receiveShadow = true;
+      villageRoad.receiveShadow = !fastMode;
       worldGroup.add(villageRoad);
 
       const portalRoad = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.08, 13.5), pathMat);
       portalRoad.position.set(-0.5, 0.04, -5.8);
-      portalRoad.receiveShadow = true;
+      portalRoad.receiveShadow = !fastMode;
       worldGroup.add(portalRoad);
 
       // Distant soft rolling hills around perimeter
-      const hillMat = new THREE.MeshStandardMaterial({ color: w.hillColor, roughness: 0.95 });
-      for (let i = 0; i < 12; i++) {
-        const a = (i / 12) * Math.PI * 2;
+      const hillMat = makeWorldMat({ color: w.hillColor, roughness: 0.95 });
+      const hillCount = fastMode ? 8 : 12;
+      const hillSegs = fastMode ? 10 : 16;
+      for (let i = 0; i < hillCount; i++) {
+        const a = (i / hillCount) * Math.PI * 2;
         const dist = 34 + (i % 3) * 5;
         const h = 4.5 + (i % 4) * 1.8;
-        const hill = new THREE.Mesh(new THREE.SphereGeometry(8.5, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), hillMat);
+        const hill = new THREE.Mesh(
+          new THREE.SphereGeometry(8.5, hillSegs, fastMode ? 7 : 10, 0, Math.PI * 2, 0, Math.PI / 2),
+          hillMat
+        );
         hill.scale.set(1.4, h / 8.5, 1.1);
         hill.position.set(Math.cos(a) * dist, -0.4, Math.sin(a) * dist);
         worldGroup.add(hill);
       }
 
       // Natural biome tree/landmark ring around playable meadow
-      for (let i = 0; i < 24; i++) {
-        const a = (i / 24) * Math.PI * 2 + 0.12;
+      const ringCount = fastMode ? 14 : 24;
+      for (let i = 0; i < ringCount; i++) {
+        const a = (i / ringCount) * Math.PI * 2 + 0.12;
         const dist = 19.5 + (i % 3) * 3.2;
         const prop = buildBiomeProp3D(w, 0.85 + (i % 4) * 0.18);
         prop.position.set(Math.cos(a) * dist, 0, Math.sin(a) * dist);
@@ -390,36 +441,34 @@ export function SayiKralligiWorld3D({
       }
 
       // A couple of inner decorative props near village edges
-      for (const [px, pz, ps] of [
-        [-14, 10, 1.05],
-        [-3, -15.5, 1.1],
-        [15, -10.5, 1.0],
-        [14.5, 10.5, 1.1],
-        [-14.5, 1, 0.95],
-      ]) {
+      const innerProps = fastMode
+        ? [[-14, 10, 1.05], [15, -10.5, 1.0], [14.5, 10.5, 1.1]]
+        : [[-14, 10, 1.05], [-3, -15.5, 1.1], [15, -10.5, 1.0], [14.5, 10.5, 1.1], [-14.5, 1, 0.95]];
+      for (const [px, pz, ps] of innerProps) {
         const prop = buildBiomeProp3D(w, ps);
         prop.position.set(px, 0, pz);
         worldGroup.add(prop);
       }
 
-      // Cute floating flowers / pebbles
+      // Cute ground flowers using shared geometry & materials (zero redundant allocations!)
       const flowerColors = ['#fef08a', '#f9a8d4', '#93c5fd', '#ffffff'];
-      for (let i = 0; i < 26; i++) {
+      const flowerGeo = new THREE.SphereGeometry(0.18, fastMode ? 5 : 7, fastMode ? 5 : 7);
+      const flowerMats = flowerColors.map((col) => makeWorldMat({ color: col, roughness: 0.7 }));
+      const flowerCount = fastMode ? 12 : 24;
+      for (let i = 0; i < flowerCount; i++) {
         const fx = Math.sin(i * 4.3) * 14.5;
         const fz = Math.cos(i * 3.1) * 12.2;
-        const petal = new THREE.Mesh(
-          new THREE.SphereGeometry(0.18, 7, 7),
-          new THREE.MeshStandardMaterial({ color: flowerColors[i % flowerColors.length], roughness: 0.7 })
-        );
+        const petal = new THREE.Mesh(flowerGeo, flowerMats[i % flowerMats.length]);
         petal.position.set(fx, 0.14, fz);
         worldGroup.add(petal);
       }
 
       // Fluffy sky clouds
-      for (let i = 0; i < 6; i++) {
+      const cloudCount = fastMode ? 4 : 6;
+      for (let i = 0; i < cloudCount; i++) {
         const c = buildCloud3D();
         const cz = -16 - (i % 3) * 8;
-        c.position.set(-22 + i * 9, 13.5 + (i % 2) * 2.5, cz);
+        c.position.set(-22 + i * 11, 13.5 + (i % 2) * 2.5, cz);
         c.scale.setScalar(0.95 + (i % 3) * 0.25);
         worldGroup.add(c);
         clouds.push({ group: c, speed: 0.6 + (i % 3) * 0.35, baseZ: cz });
@@ -542,13 +591,13 @@ export function SayiKralligiWorld3D({
     };
     renderer.domElement.addEventListener('pointerdown', onCanvasPointerDown);
 
-    // Responsive resize handling
+    // Responsive resize handling (caches dimensions so tick() causes zero layout thrash)
     const onResize = () => {
-      const w = container.clientWidth || window.innerWidth;
-      const h = Math.max(1, container.clientHeight || window.innerHeight);
-      camera.aspect = w / h;
+      viewportW = container.clientWidth || window.innerWidth;
+      viewportH = Math.max(1, container.clientHeight || window.innerHeight);
+      camera.aspect = viewportW / viewportH;
       camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
+      renderer.setSize(viewportW, viewportH);
     };
     window.addEventListener('resize', onResize);
 
@@ -601,6 +650,14 @@ export function SayiKralligiWorld3D({
       const now = performance.now();
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
+
+      // Skip 3D rendering completely while a modal (battle/shop/portal/settings) is open!
+      if (pausedRef.current && !talkingRef.current) {
+        if (isSoftwareGl) frameId = window.setTimeout(tick, 120);
+        else frameId = requestAnimationFrame(tick);
+        return;
+      }
+
       elapsed += dt;
 
       // 1. Movement input (Joystick, WASD, or Click/Tap-to-Walk)
@@ -666,12 +723,13 @@ export function SayiKralligiWorld3D({
       heroRig.group.position.set(heroPosRef.current.x, 0, heroPosRef.current.z);
       heroRig.group.rotation.y = heroFacingYaw;
 
-      // Update mini-map hero dot directly (no React re-render!)
+      // Update mini-map hero dot via GPU-composited transform (zero layout reflow!)
       if (miniHeroRef.current) {
-        const mx = ((heroPosRef.current.x + PLAY_LIMIT_X) / (PLAY_LIMIT_X * 2)) * 100;
-        const mz = ((heroPosRef.current.z + PLAY_LIMIT_Z) / (PLAY_LIMIT_Z * 2)) * 100;
-        miniHeroRef.current.style.left = `${THREE.MathUtils.clamp(mx, 4, 96)}%`;
-        miniHeroRef.current.style.top = `${THREE.MathUtils.clamp(mz, 4, 96)}%`;
+        const mx = THREE.MathUtils.clamp(((heroPosRef.current.x + PLAY_LIMIT_X) / (PLAY_LIMIT_X * 2)) * 100, 4, 96);
+        const mz = THREE.MathUtils.clamp(((heroPosRef.current.z + PLAY_LIMIT_Z) / (PLAY_LIMIT_Z * 2)) * 100, 4, 96);
+        miniHeroRef.current.style.left = '0%';
+        miniHeroRef.current.style.top = '0%';
+        miniHeroRef.current.style.transform = `translate3d(${(mx * 1.44).toFixed(1)}px, ${(mz * 1.12).toFixed(1)}px, 0) translate(-50%, -50%)`;
       }
 
       // Smoothly follow hero with 3D Pet companion
@@ -798,15 +856,13 @@ export function SayiKralligiWorld3D({
 
       renderer.render(scene, camera);
 
-      // 8. Project crisp HTML nameplates directly onto screen (no React re-render)
-      const vw = container.clientWidth || window.innerWidth;
-      const vh = container.clientHeight || window.innerHeight;
-      projectLabel('hero', heroPosRef.current.x, 2.75, heroPosRef.current.z, vw, vh);
-      projectLabel('elder', ELDER_POS.x, 4.15, ELDER_POS.z, vw, vh);
-      projectLabel('shop', SHOP_POS.x, 3.35, SHOP_POS.z, vw, vh);
-      projectLabel('portal', PORTAL_POS.x, 4.65, PORTAL_POS.z, vw, vh);
+      // 8. Project crisp HTML nameplates directly onto screen (cached viewportW/H, zero layout read!)
+      projectLabel('hero', heroPosRef.current.x, 2.75, heroPosRef.current.z, viewportW, viewportH);
+      projectLabel('elder', ELDER_POS.x, 4.15, ELDER_POS.z, viewportW, viewportH);
+      projectLabel('shop', SHOP_POS.x, 3.35, SHOP_POS.z, viewportW, viewportH);
+      projectLabel('portal', PORTAL_POS.x, 4.65, PORTAL_POS.z, viewportW, viewportH);
       for (const e of enemiesRef.current) {
-        projectLabel(e.id, e.x, e.isBoss ? 4.2 : 2.35, e.z, vw, vh);
+        projectLabel(e.id, e.x, e.isBoss ? 4.2 : 2.35, e.z, viewportW, viewportH);
       }
 
       if (isSoftwareGl) afterDraw(tick);
@@ -827,12 +883,12 @@ export function SayiKralligiWorld3D({
       onCommitRef.current(heroPosRef.current.x, heroPosRef.current.z);
       disposeObject(scene);
       if (groundTexture) groundTexture.dispose();
-      envTex.dispose();
+      if (envTex) envTex.dispose();
       renderer.dispose();
       rebuildWorldFnRef.current = null;
       rebuildHeroFnRef.current = null;
     };
-  }, []);
+  }, [graphicsQuality]);
 
   if (webglError) {
     return (

@@ -50,12 +50,12 @@ export const LAUNCHER_GAMES: LauncherGameEntry[] = [
   {
     id: 'oyun-3',
     index: '03',
-    title: 'Yakında...',
+    title: 'Bakımda',
     status: 'coming_soon',
-    statusLabel: 'Yakında',
-    meta: 'Gizli',
-    summary: 'Yakında...',
-    highlights: ['Yakında...'],
-    coverAlt: 'Gri arka planda soru işareti',
+    statusLabel: 'Bakımda',
+    meta: 'Bakımda',
+    summary: 'Bu oyun şu an bakımda.',
+    highlights: ['Yakında tekrar açılacak'],
+    coverAlt: 'Turuncu arka planda İngiliz anahtarı simgesi',
   },
 ];

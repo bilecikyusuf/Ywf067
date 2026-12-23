@@ -9,6 +9,7 @@ import {
   ArrowRight,
   X,
   Gamepad2,
+  Wrench,
 } from 'lucide-react';
 import { LAUNCHER_GAMES, type LauncherGameEntry, type LauncherGameId } from '../types/launcher';
 import type { GameSettings, GradeLevel } from '../types/game';
@@ -163,10 +164,8 @@ export function GameLauncher({
                   className="animate-pop-in w-full h-full object-cover lg:h-full"
                 />
               ) : selected.id === 'oyun-3' ? (
-                <div className="w-full h-full flex items-center justify-center bg-slate-200 select-none">
-                  <span className="font-display text-[9rem] sm:text-[11rem] font-black text-slate-500 leading-none">
-                    ?
-                  </span>
+                <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-orange-400 via-orange-500 to-amber-500 select-none">
+                  <Wrench className="w-32 h-32 sm:w-40 sm:h-40 text-white drop-shadow-md -rotate-12" strokeWidth={2.2} />
                 </div>
               ) : (
                 <div className="w-full h-full flex flex-col items-center justify-center p-10 text-center bg-gradient-to-br from-blue-50 via-white to-red-50">
@@ -277,7 +276,7 @@ export function GameLauncher({
                 Oyunlarım
               </h2>
               <span className="text-sm text-slate-500 tabular-nums">
-                2 oyun hazır · 1 oyun yakında
+                2 oyun hazır · 1 oyun bakımda
               </span>
             </div>
 
@@ -335,10 +334,8 @@ export function GameLauncher({
                         className="w-full h-full object-cover"
                       />
                     ) : game.id === 'oyun-3' ? (
-                      <div className="w-full h-full flex items-center justify-center bg-slate-200 select-none">
-                        <span className="font-display text-5xl font-black text-slate-500 leading-none">
-                          ?
-                        </span>
+                      <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-orange-400 via-orange-500 to-amber-500 select-none">
+                        <Wrench className="w-12 h-12 text-white drop-shadow-sm -rotate-12" strokeWidth={2.2} />
                       </div>
                     ) : (
                       <div className="w-full h-full flex items-center justify-center bg-blue-50 text-blue-700">
@@ -415,14 +412,14 @@ export function GameLauncher({
           >
             <div className="flex items-start justify-between gap-4">
               <div>
-                <div className="text-xs font-semibold text-slate-500">
-                  03
+                <div className="text-xs font-semibold text-orange-600">
+                  03 · Bakımda
                 </div>
                 <h2
                   id="game2-title"
                   className="mt-1 font-display text-2xl font-extrabold text-slate-900"
                 >
-                  Yakında...
+                  Bakımda
                 </h2>
               </div>
               <button
@@ -436,7 +433,7 @@ export function GameLauncher({
             </div>
 
             <p className="mt-4 text-sm text-slate-600 leading-relaxed">
-              Yakında...
+              3. oyun şu an bakımda. Hazır olduğunda burada açılacak.
             </p>
 
             <div className="mt-6 flex justify-end">
