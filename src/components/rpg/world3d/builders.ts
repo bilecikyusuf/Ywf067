@@ -1105,3 +1105,192 @@ export function buildPet3D(kind: PetKind): RiggedPet {
   body.add(rightWing);
   return { group, body, leftWing, rightWing };
 }
+
+export type CritterKind = 'bunny' | 'cat' | 'dog';
+
+export interface RiggedCritter {
+  group: THREE.Group;
+  body: THREE.Group;
+  tail?: THREE.Object3D;
+  kind: CritterKind;
+}
+
+/**
+ * Cute low-poly roaming ground critters (tavşan, kedi, köpek) built with makeMat()
+ * so they remain super fast on smartboards in FPS Boost mode.
+ */
+export function buildCritter3D(kind: CritterKind, coatHex?: string): RiggedCritter {
+  const group = new THREE.Group();
+  addShadowDisc(group, 0.42, 0.24);
+
+  const body = new THREE.Group();
+  group.add(body);
+
+  const darkMat = makeMat('#0f172a', 0.35, 0.08);
+  const pinkMat = makeMat('#fda4af', 0.78, 0);
+
+  if (kind === 'bunny') {
+    const fur = makeMat(coatHex ?? '#f8fafc', 0.85, 0);
+    const torso = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), fur);
+    torso.scale.set(0.95, 0.9, 1.2);
+    torso.position.y = 0.26;
+    torso.castShadow = true;
+    body.add(torso);
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.23, 10, 8), fur);
+    head.position.set(0, 0.48, 0.24);
+    body.add(head);
+
+    // Long bunny ears
+    for (const sx of [-0.09, 0.09]) {
+      const ear = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.28, 4, 6), fur);
+      ear.position.set(sx, 0.78, 0.2);
+      ear.rotation.x = -0.18;
+      ear.rotation.z = sx < 0 ? 0.14 : -0.14;
+      body.add(ear);
+
+      const innerEar = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.2, 0.02), pinkMat);
+      innerEar.position.set(sx, 0.78, 0.24);
+      innerEar.rotation.x = -0.18;
+      body.add(innerEar);
+
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.036, 6, 6), darkMat);
+      eye.position.set(sx * 1.15, 0.52, 0.44);
+      body.add(eye);
+    }
+
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.036, 6, 6), pinkMat);
+    nose.position.set(0, 0.45, 0.47);
+    body.add(nose);
+
+    const tail = new THREE.Mesh(new THREE.SphereGeometry(0.11, 7, 7), makeMat('#ffffff', 0.9, 0));
+    tail.position.set(0, 0.28, -0.34);
+    body.add(tail);
+
+    return { group, body, tail, kind };
+  }
+
+  if (kind === 'cat') {
+    const fur = makeMat(coatHex ?? '#fb923c', 0.75, 0.02);
+    const belly = makeMat('#fff7ed', 0.85, 0);
+    const torso = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), fur);
+    torso.scale.set(0.92, 0.88, 1.25);
+    torso.position.y = 0.3;
+    torso.castShadow = true;
+    body.add(torso);
+
+    const chest = new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 8), belly);
+    chest.position.set(0, 0.28, 0.24);
+    body.add(chest);
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), fur);
+    head.position.set(0, 0.56, 0.22);
+    body.add(head);
+
+    for (const sx of [-0.14, 0.14]) {
+      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.18, 4), fur);
+      ear.position.set(sx, 0.8, 0.22);
+      body.add(ear);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.038, 6, 6), darkMat);
+      eye.position.set(sx * 0.7, 0.6, 0.43);
+      body.add(eye);
+    }
+
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 6), pinkMat);
+    nose.position.set(0, 0.53, 0.45);
+    body.add(nose);
+
+    const tail = new THREE.Group();
+    tail.position.set(0, 0.34, -0.3);
+    const tailMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.36, 4, 6), fur);
+    tailMesh.position.set(0, 0.18, -0.14);
+    tailMesh.rotation.x = -0.65;
+    tail.add(tailMesh);
+    body.add(tail);
+
+    return { group, body, tail, kind };
+  }
+
+  // Cute puppy / dog
+  const fur = makeMat(coatHex ?? '#d97706', 0.78, 0.02);
+  const cream = makeMat('#fef3c7', 0.85, 0);
+  const collar = makeMat('#ef4444', 0.55, 0.15);
+
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.32, 5, 8), fur);
+  torso.rotation.x = Math.PI / 2;
+  torso.position.y = 0.34;
+  torso.castShadow = true;
+  body.add(torso);
+
+  // Tiny paws
+  for (const [lx, lz] of [[-0.14, 0.18], [0.14, 0.18], [-0.14, -0.18], [0.14, -0.18]]) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.055, 0.24, 6), cream);
+    leg.position.set(lx, 0.12, lz);
+    body.add(leg);
+  }
+
+  const neckRing = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.04, 6, 12), collar);
+  neckRing.rotation.x = Math.PI / 2;
+  neckRing.position.set(0, 0.42, 0.24);
+  body.add(neckRing);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.25, 10, 8), fur);
+  head.position.set(0, 0.58, 0.3);
+  body.add(head);
+
+  const snout = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), cream);
+  snout.scale.set(1.1, 0.82, 1.1);
+  snout.position.set(0, 0.52, 0.5);
+  body.add(snout);
+
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.045, 6, 6), darkMat);
+  nose.position.set(0, 0.55, 0.61);
+  body.add(nose);
+
+  for (const sx of [-0.22, 0.22]) {
+    // Floppy ears
+    const ear = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.18, 4, 6), makeMat('#92400e', 0.8, 0));
+    ear.position.set(sx, 0.56, 0.26);
+    ear.rotation.z = sx < 0 ? 0.35 : -0.35;
+    body.add(ear);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.038, 6, 6), darkMat);
+    eye.position.set(sx * 0.48, 0.63, 0.51);
+    body.add(eye);
+  }
+
+  const tail = new THREE.Group();
+  tail.position.set(0, 0.38, -0.28);
+  const tailMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.24, 4, 6), fur);
+  tailMesh.position.set(0, 0.12, -0.1);
+  tailMesh.rotation.x = -0.6;
+  tail.add(tailMesh);
+  body.add(tail);
+
+  return { group, body, tail, kind };
+}
+
+export interface RiggedButterfly {
+  group: THREE.Group;
+  leftWing: THREE.Mesh;
+  rightWing: THREE.Mesh;
+}
+
+export function buildButterfly3D(colorHex: string): RiggedButterfly {
+  const group = new THREE.Group();
+  const wMat = makeMat(colorHex, 0.5, 0.1, {
+    emissive: colorHex,
+    emissiveIntensity: 0.25,
+    side: THREE.DoubleSide,
+  });
+  const wGeo = new THREE.CircleGeometry(0.14, 6);
+  const leftWing = new THREE.Mesh(wGeo, wMat);
+  leftWing.position.set(-0.1, 0, 0);
+  leftWing.rotation.x = -Math.PI / 2;
+  group.add(leftWing);
+  const rightWing = new THREE.Mesh(wGeo, wMat);
+  rightWing.position.set(0.1, 0, 0);
+  rightWing.rotation.x = -Math.PI / 2;
+  group.add(rightWing);
+  return { group, leftWing, rightWing };
+}
+

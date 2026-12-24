@@ -20,9 +20,16 @@ import {
   Heart,
   Snowflake,
   Flame,
+  ArrowDown,
+  ArrowUp,
+  Crown,
+  Feather,
   PawPrint,
+  Wifi,
 } from 'lucide-react';
 import type { GameSettings } from '../../types/game';
+import { FpsCounter } from '../common/FpsCounter';
+import { apiFetch } from '../../lib/appAuth';
 import {
   GRADE_UNITS,
   SCHOOL_STAGES,
@@ -52,7 +59,15 @@ import {
   type RpgHeroSave,
 } from '../../types/rpg';
 import { loadRpgHero, resetRpgHero, saveRpgHero } from '../../utils/rpgStorage';
-import { playCorrectSound, playTapSound, playVictorySound } from '../../utils/sound';
+import {
+  playCoinSound,
+  playEquipSound,
+  playLevelUpSound,
+  playTapSound,
+  playTeleportSound,
+  playVictorySound,
+  playWhooshSound,
+} from '../../utils/sound';
 import { CuteHeroSprite, CutePetSprite } from './CuteSprite';
 import { DailyAchievementsModal } from './DailyAchievementsModal';
 import { ElderDialoguePanel } from './ElderDialoguePanel';
@@ -63,6 +78,10 @@ import {
   type GraphicsQuality,
   type NearbyTargetInfo,
 } from './world3d/SayiKralligiWorld3D';
+import { useOnlineRoom } from '../../hooks/useOnlineRoom';
+import { OnlineRoomModal } from '../online/OnlineRoomModal';
+import { RoomChatPanel } from '../online/RoomChatPanel';
+import { RpgAccountModal, RpgAdminModal } from './RpgAccountAdminModals';
 
 const RPG_GFX_STORAGE_KEY = 'sayi_arenasi_rpg_gfx_v1';
 
@@ -109,9 +128,91 @@ export function SayiKralligiGame({
   const [confirmReset, setConfirmReset] = useState(false);
   const [portalFlashing, setPortalFlashing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [onlineModalOpen, setOnlineModalOpen] = useState(false);
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [adminModalOpen, setAdminModalOpen] = useState(false);
+  const [cloudStatus, setCloudStatus] = useState<'local' | 'syncing' | 'synced' | 'error'>('local');
+  const [flyMode, setFlyMode] = useState(false);
+  const [speedMult, setSpeedMult] = useState<1 | 2 | 4 | 8>(1);
+  const [noclip, setNoclip] = useState(false);
+  const flyVertRef = useRef(0);
+  const teleportRef = useRef<((x: number, z: number, y?: number) => void) | null>(null);
+  const lastCloudUidRef = useRef<string | null>(null);
+  const cloudSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality>(() =>
     loadInitialGraphicsQuality()
   );
+
+  const online = useOnlineRoom('sayi_kralligi', {
+    displayName: hero.name || 'Kahraman',
+    gender: hero.gender,
+    hairStyle: hero.hairStyle,
+    hairColor: hero.hairColor,
+    outfitColor: hero.outfitColor,
+    worldId: hero.currentWorld,
+  });
+
+  const isAdmin = Boolean(online.user?.isFounder);
+
+  // Sync RPG Hero from built-in server when signed into a password account
+  useEffect(() => {
+    const u = online.user;
+    if (!u || u.isAnonymous) {
+      lastCloudUidRef.current = null;
+      setCloudStatus('local');
+      if (!u?.isFounder) {
+        setFlyMode(false);
+        setSpeedMult(1);
+        setNoclip(false);
+      }
+      return;
+    }
+    if (lastCloudUidRef.current === u.uid) return;
+    lastCloudUidRef.current = u.uid;
+    let cancelled = false;
+    setCloudStatus('syncing');
+    void apiFetch<{ rpgProfile: Partial<RpgHeroSave> | null }>('/api/rpg-profile').then((res) => {
+      if (cancelled) return;
+      if (!res.ok) {
+        setCloudStatus('error');
+        return;
+      }
+      const remote = res.data.rpgProfile;
+      if (remote && typeof remote === 'object' && remote.created) {
+        const merged: RpgHeroSave = {
+          ...heroLatestRef.current,
+          ...remote,
+          potions: {
+            ...heroLatestRef.current.potions,
+            ...(remote.potions ?? {}),
+          },
+        };
+        heroLatestRef.current = merged;
+        saveRpgHero(merged);
+        setHero(merged);
+        setShowCreator(false);
+      }
+      setCloudStatus('synced');
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [online.user]);
+
+  // Global G hotkey to toggle Kurucu Paneli (Ywf067 only)
+  useEffect(() => {
+    if (!isAdmin) return;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+      if (e.key.toLowerCase() === 'g') {
+        e.preventDefault();
+        setAdminModalOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isAdmin]);
 
   const handleSetGraphicsQuality = (q: GraphicsQuality) => {
     setGraphicsQuality(q);
@@ -138,9 +239,21 @@ export function SayiKralligiGame({
       const next = updater(prev);
       heroLatestRef.current = next;
       saveRpgHero(next);
+      if (online.user && !online.user.isAnonymous) {
+        if (cloudSaveTimerRef.current) clearTimeout(cloudSaveTimerRef.current);
+        setCloudStatus('syncing');
+        cloudSaveTimerRef.current = setTimeout(() => {
+          void apiFetch('/api/rpg-profile', {
+            method: 'PUT',
+            body: JSON.stringify(heroLatestRef.current),
+          }).then((res) => {
+            setCloudStatus(res.ok ? 'synced' : 'error');
+          });
+        }, 550);
+      }
       return next;
     });
-  }, []);
+  }, [online.user]);
 
   // Auto-save whenever leaving the window or closing the desktop app
   useEffect(() => {
@@ -190,7 +303,10 @@ export function SayiKralligiGame({
       skillsOpen ||
       dailyModalOpen ||
       portalOpen ||
-      rpgSettingsOpen
+      rpgSettingsOpen ||
+      onlineModalOpen ||
+      accountModalOpen ||
+      adminModalOpen
   );
 
   const handleSelectTarget = useCallback(
@@ -278,13 +394,17 @@ export function SayiKralligiGame({
       }
 
       if (unlockedNewWorld) {
+        playLevelUpSound(settings.soundEnabled);
         const nw = RPG_WORLDS.find((w) => w.id === nextUnlocked);
         flashToast(`Yeni Dünya Açıldı: ${nextUnlocked}. ${nw?.name ?? ''}! Portaldan gidebilirsin!`);
       } else if (leveledUp) {
+        playLevelUpSound(settings.soundEnabled);
         flashToast(`Seviye Atladın! Artık Seviye ${level} oldun!`);
       } else if (rewards.sp > 0) {
+        playVictorySound(settings.soundEnabled);
         flashToast(`Boss yenildi! +${rewards.sp} Özel Yetenek Puanı kazandın!`);
       } else {
+        playCoinSound(settings.soundEnabled);
         flashToast(`+${rewards.xp} XP · +${rewards.coins} Altın kazandın!`);
       }
 
@@ -352,7 +472,7 @@ export function SayiKralligiGame({
 
   const travelToWorld = (worldId: number) => {
     if (worldId > hero.unlockedWorld) return;
-    playVictorySound(settings.soundEnabled);
+    playTeleportSound(settings.soundEnabled);
     setPortalOpen(false);
     setPortalFlashing(true);
     window.setTimeout(() => setPortalFlashing(false), 680);
@@ -374,7 +494,7 @@ export function SayiKralligiGame({
       flashToast('Yeterli altının yok! Canavar yenerek altın kazan.');
       return;
     }
-    playCorrectSound(settings.soundEnabled, 1);
+    playEquipSound(settings.soundEnabled);
     updateHero((prev) => {
       const nextOwned = owned ? prev.ownedItems : [...prev.ownedItems, itemId];
       const nextCoins = owned ? prev.coins : prev.coins - item.price;
@@ -414,7 +534,7 @@ export function SayiKralligiGame({
       flashToast('Yeterli altının yok! Canavar yenerek altın kazan.');
       return;
     }
-    playCorrectSound(settings.soundEnabled, 2);
+    playEquipSound(settings.soundEnabled);
     updateHero((prev) => ({
       ...prev,
       coins: owned ? prev.coins : prev.coins - pet.price,
@@ -437,7 +557,7 @@ export function SayiKralligiGame({
       flashToast('Yeterli altının yok!');
       return;
     }
-    playCorrectSound(settings.soundEnabled, 1);
+    playCoinSound(settings.soundEnabled);
     updateHero((prev) => ({
       ...prev,
       coins: prev.coins - pot.price,
@@ -450,6 +570,7 @@ export function SayiKralligiGame({
   };
 
   const handleUsePotion = (potId: PotionId) => {
+    playEquipSound(settings.soundEnabled);
     updateHero((prev) => ({
       ...prev,
       potions: {
@@ -544,28 +665,62 @@ export function SayiKralligiGame({
           <span className="font-display text-xl font-extrabold text-slate-900">
             Sayı Krallığı 3D
           </span>
-          <button
-            type="button"
-            onClick={() =>
-              onUpdateSettings({
-                ...settings,
-                inputMode: settings.inputMode === 'touch' ? 'desktop' : 'touch',
-              })
-            }
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer"
-          >
-            {settings.inputMode === 'touch' ? (
-              <>
-                <Hand className="w-4 h-4 text-blue-700" />
-                <span>Joystick</span>
-              </>
-            ) : (
-              <>
-                <Keyboard className="w-4 h-4 text-blue-700" />
-                <span>Klavye</span>
-              </>
-            )}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                playTapSound(settings.soundEnabled);
+                setAccountModalOpen(true);
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border-b-2 text-xs sm:text-sm font-extrabold text-white cursor-pointer ${
+                online.user?.isFounder
+                  ? 'bg-amber-500 border-amber-700 text-slate-950'
+                  : online.user
+                  ? 'bg-emerald-600 border-emerald-800'
+                  : 'bg-blue-700 hover:bg-blue-800 border-blue-900'
+              }`}
+            >
+              {online.user?.isFounder ? <Crown className="w-4 h-4" /> : <User className="w-4 h-4" />}
+              <span>{online.user ? online.user.displayName : 'Hesap'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                playTapSound(settings.soundEnabled);
+                setOnlineModalOpen(true);
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border-b-2 text-xs sm:text-sm font-extrabold text-white cursor-pointer ${
+                online.roomCode
+                  ? 'bg-emerald-600 border-emerald-800'
+                  : 'bg-indigo-600 hover:bg-indigo-700 border-indigo-900'
+              }`}
+            >
+              <Wifi className="w-4 h-4" />
+              <span>{online.roomCode ? `${online.roomCode} (${online.players.length})` : 'Çevrimiçi'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateSettings({
+                  ...settings,
+                  inputMode: settings.inputMode === 'touch' ? 'desktop' : 'touch',
+                })
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer"
+            >
+              {settings.inputMode === 'touch' ? (
+                <>
+                  <Hand className="w-4 h-4 text-blue-700" />
+                  <span className="hidden sm:inline">Joystick</span>
+                </>
+              ) : (
+                <>
+                  <Keyboard className="w-4 h-4 text-blue-700" />
+                  <span className="hidden sm:inline">Klavye</span>
+                </>
+              )}
+            </button>
+          </div>
         </header>
 
         <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -818,6 +973,159 @@ export function SayiKralligiGame({
             </button>
           </div>
         </main>
+        {onlineModalOpen && (
+          <OnlineRoomModal
+            title="Sayı Krallığı 3D"
+            authReady={online.authReady}
+            user={online.user}
+            roomCode={online.roomCode}
+            isHost={online.isHost}
+            busy={online.busy}
+            errorMsg={online.errorMsg}
+            emailProviderDisabled={online.emailProviderDisabled}
+            players={online.players}
+            onSignIn={online.signIn}
+            onLoginAsGuest={online.loginAsGuest}
+            onLoginWithPassword={online.loginWithPassword}
+            onRegisterWithPassword={online.registerWithPassword}
+            onSendVerification={online.sendVerificationEmail}
+            onRefreshAuth={online.refreshAuthUser}
+            onSignOut={online.signOutUser}
+            onCreateRoom={online.createRoom}
+            onJoinRoom={online.joinRoom}
+            onLeaveRoom={online.leaveRoom}
+            onSendEmote={online.sendEmote}
+            onClose={() => setOnlineModalOpen(false)}
+          />
+        )}
+        {accountModalOpen && (
+          <RpgAccountModal
+            user={online.user}
+            hero={hero}
+            isAdmin={isAdmin}
+            cloudStatus={cloudStatus}
+            authBusy={online.busy}
+            authError={online.errorMsg}
+            onClearError={() => online.setErrorMsg(null)}
+            onLoginAsGuest={async (nick) => {
+              const ok = await online.loginAsGuest(nick);
+              if (ok) flashToast(`Hoş geldin, ${nick.trim()}!`);
+              return ok;
+            }}
+            onLogin={online.loginWithPassword}
+            onRegister={online.registerWithPassword}
+            onLogout={online.signOutUser}
+            onOpenAdmin={() => setAdminModalOpen(true)}
+            onClose={() => setAccountModalOpen(false)}
+          />
+        )}
+        {adminModalOpen && (
+          <RpgAdminModal
+            isAdmin={isAdmin}
+            hero={hero}
+            flyMode={flyMode}
+            speedMult={speedMult}
+            noclip={noclip}
+            onToggleFly={() => {
+              playWhooshSound(settings.soundEnabled);
+              setFlyMode((p) => !p);
+            }}
+            onSetSpeedMult={(m) => {
+              playTapSound(settings.soundEnabled);
+              setSpeedMult(m);
+            }}
+            onToggleNoclip={() => {
+              playWhooshSound(settings.soundEnabled);
+              setNoclip((p) => !p);
+            }}
+            onTeleport={(tx, tz, label, ty) => {
+              playTeleportSound(settings.soundEnabled);
+              teleportRef.current?.(tx, tz, ty);
+              if (typeof ty === 'number' && ty > 1) setFlyMode(true);
+              flashToast(`${label} konumuna ışınlandın!`);
+            }}
+            onAddStats={(delta) => {
+              if (!isAdmin) return;
+              if (delta.level || delta.unlockedWorld) playLevelUpSound(settings.soundEnabled);
+              else playCoinSound(settings.soundEnabled);
+              updateHero((prev) => ({
+                ...prev,
+                coins: Math.max(0, prev.coins + (delta.coins ?? 0)),
+                level: Math.max(1, prev.level + (delta.level ?? 0)),
+                skillPoints: Math.max(0, prev.skillPoints + (delta.skillPoints ?? 0)),
+                unlockedWorld: Math.max(1, Math.min(RPG_WORLDS.length, prev.unlockedWorld + (delta.unlockedWorld ?? 0))),
+              }));
+              flashToast('Kurucu eklemesi yapıldı!');
+            }}
+            onSetStats={(patch) => {
+              if (!isAdmin) return;
+              playLevelUpSound(settings.soundEnabled);
+              updateHero((prev) => ({
+                ...prev,
+                coins: patch.coins !== undefined ? Math.max(0, patch.coins) : prev.coins,
+                level: patch.level !== undefined ? Math.max(1, patch.level) : prev.level,
+                skillPoints: patch.skillPoints !== undefined ? Math.max(0, patch.skillPoints) : prev.skillPoints,
+                unlockedWorld:
+                  patch.unlockedWorld !== undefined
+                    ? Math.max(1, Math.min(RPG_WORLDS.length, patch.unlockedWorld))
+                    : prev.unlockedWorld,
+              }));
+              flashToast('Değer güncellendi!');
+            }}
+            onUnlockAllWorlds={() => {
+              if (!isAdmin) return;
+              playLevelUpSound(settings.soundEnabled);
+              updateHero((prev) => ({ ...prev, unlockedWorld: RPG_WORLDS.length }));
+              flashToast('15 dünyanın tamamı açıldı!');
+            }}
+            onUnlockAllItems={() => {
+              if (!isAdmin) return;
+              playEquipSound(settings.soundEnabled);
+              updateHero((prev) => ({ ...prev, ownedItems: SHOP_ITEMS.map((i) => i.id) }));
+              flashToast('Tüm eşyalar açıldı!');
+            }}
+            onUnlockAllPets={() => {
+              if (!isAdmin) return;
+              playEquipSound(settings.soundEnabled);
+              updateHero((prev) => ({ ...prev, ownedPets: PETS.map((p) => p.id) }));
+              flashToast('Tüm evcil hayvanlar açıldı!');
+            }}
+            onUnlockAllSkills={() => {
+              if (!isAdmin) return;
+              playLevelUpSound(settings.soundEnabled);
+              updateHero((prev) => ({ ...prev, unlockedSkills: PLAYER_SKILLS.map((s) => s.id) }));
+              flashToast('Tüm yetenekler açıldı!');
+            }}
+            onGrantPotions={() => {
+              if (!isAdmin) return;
+              playCoinSound(settings.soundEnabled);
+              updateHero((prev) => {
+                const next = { ...prev.potions };
+                for (const p of POTIONS) next[p.id] = (next[p.id] ?? 0) + 10;
+                return { ...prev, potions: next };
+              });
+              flashToast('Tüm iksirlerden +10 eklendi!');
+            }}
+            onRespawnEnemies={() => {
+              if (!isAdmin) return;
+              playWhooshSound(settings.soundEnabled);
+              updateHero((prev) => ({ ...prev, defeatedEnemyIds: [] }));
+              flashToast('Tüm düşmanlar yeniden doğdu!');
+            }}
+            onTravelWorld={(wId) => {
+              playTeleportSound(settings.soundEnabled);
+              updateHero((prev) => ({
+                ...prev,
+                unlockedWorld: Math.max(prev.unlockedWorld, wId),
+                currentWorld: wId,
+                lastX: -3.5,
+                lastZ: 1.5,
+              }));
+              flashToast(`${wId}. dünyaya ışınlandın!`);
+            }}
+            onClose={() => setAdminModalOpen(false)}
+          />
+        )}
       </div>
     );
   }
@@ -840,6 +1148,13 @@ export function SayiKralligiGame({
         onNearbyChange={setNearbyTarget}
         onSelectTarget={handleSelectTarget}
         onPositionCommit={handlePositionCommit}
+        remotePlayers={online.otherPlayers}
+        onPoseSync={online.syncPose}
+        flyMode={isAdmin && flyMode}
+        speedMult={isAdmin ? speedMult : 1}
+        noclip={isAdmin && noclip}
+        flyVertRef={flyVertRef}
+        teleportRef={teleportRef}
       />
 
       {/* Portal Warp Flash */}
@@ -916,6 +1231,44 @@ export function SayiKralligiGame({
           </button>
           <button
             type="button"
+            onClick={() => {
+              playTapSound(settings.soundEnabled);
+              setAccountModalOpen(true);
+            }}
+            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl border text-xs sm:text-sm font-extrabold cursor-pointer ${
+              online.user?.isFounder
+                ? 'bg-amber-400 hover:bg-amber-500 border-amber-700 text-slate-950'
+                : online.user
+                ? 'bg-emerald-600 hover:bg-emerald-700 border-emerald-800 text-white'
+                : 'bg-blue-700 hover:bg-blue-800 border-blue-900 text-white'
+            }`}
+            title="Hesap & Kurucu"
+          >
+            {online.user?.isFounder ? <Crown className="w-4 h-4" /> : <User className="w-4 h-4" />}
+            <span className="hidden sm:inline max-w-[90px] truncate">
+              {online.user ? online.user.displayName : 'Hesap'}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              playTapSound(settings.soundEnabled);
+              setOnlineModalOpen(true);
+            }}
+            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl border text-xs sm:text-sm font-extrabold cursor-pointer ${
+              online.roomCode
+                ? 'bg-emerald-600 border-emerald-800 text-white'
+                : 'bg-indigo-600 hover:bg-indigo-700 border-indigo-800 text-white'
+            }`}
+            title="Çevrimiçi Oda"
+          >
+            <Wifi className="w-4 h-4" />
+            <span>
+              {online.roomCode ? `${online.roomCode} (${online.players.length})` : 'Çevrimiçi'}
+            </span>
+          </button>
+          <button
+            type="button"
             onClick={() => setDailyModalOpen(true)}
             className="relative inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-xs sm:text-sm font-bold text-emerald-900 cursor-pointer"
             title="Günlük Görevler ve Başarımlar"
@@ -972,6 +1325,60 @@ export function SayiKralligiGame({
         </div>
       </header>
 
+      {/* Live FPS Counter & Kurucu Quick Bar (Top-Left below header) */}
+      <div className="fixed top-18 left-3 sm:left-5 z-20 flex flex-col items-start gap-1.5">
+        <div className="pointer-events-none">
+          <FpsCounter />
+        </div>
+        {isAdmin && (
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <button
+              type="button"
+              onClick={() => {
+                playTapSound(settings.soundEnabled);
+                setAdminModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-purple-700 hover:bg-purple-800 border-b-2 border-purple-950 text-white text-[11px] font-extrabold shadow-md cursor-pointer"
+            >
+              <Crown className="w-3.5 h-3.5 text-amber-300" />
+              <span>Kurucu (G)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                playWhooshSound(settings.soundEnabled);
+                setFlyMode((prev) => {
+                  const next = !prev;
+                  flashToast(next ? 'Uçma modu açıldı! (Space/E yukarı, Q/C aşağı)' : 'Uçma modu kapatıldı.');
+                  return next;
+                });
+              }}
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-extrabold shadow-md cursor-pointer ${
+                flyMode
+                  ? 'bg-sky-500 border-sky-700 text-white'
+                  : 'bg-white/95 border-purple-300 text-purple-900'
+              }`}
+            >
+              <Feather className="w-3.5 h-3.5" />
+              <span>{flyMode ? 'Uçuş AÇIK' : 'Uç'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const order: (1 | 2 | 4 | 8)[] = [1, 2, 4, 8];
+                const next = order[(order.indexOf(speedMult) + 1) % order.length];
+                playTapSound(settings.soundEnabled);
+                setSpeedMult(next);
+                flashToast(`Hız: ${next}x`);
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/95 border border-purple-300 text-purple-900 text-[11px] font-extrabold shadow-md cursor-pointer tabular-nums"
+            >
+              <span>Hız {speedMult}x</span>
+            </button>
+          </div>
+        )}
+      </div>
+
       {/* Compact Quest Tracker Chip (Top-Right below header) */}
       {!questDialogOpen && (
         <button
@@ -1018,6 +1425,52 @@ export function SayiKralligiGame({
             className="w-14 h-14 rounded-full bg-blue-700 border-2 border-white shadow-md transition-transform duration-75"
             style={{ transform: `translate(${joyKnob.x}px, ${joyKnob.y}px)` }}
           />
+        </div>
+      )}
+
+      {/* Founder Touch Fly Altitude Controls */}
+      {isAdmin && flyMode && !anyModalOpen && (
+        <div className="fixed bottom-24 right-5 z-20 flex flex-col gap-2">
+          <button
+            type="button"
+            onPointerDown={() => {
+              flyVertRef.current = 1;
+            }}
+            onPointerUp={() => {
+              flyVertRef.current = 0;
+            }}
+            onPointerLeave={() => {
+              flyVertRef.current = 0;
+            }}
+            onPointerCancel={() => {
+              flyVertRef.current = 0;
+            }}
+            className="w-14 h-14 rounded-full bg-sky-500 hover:bg-sky-400 border-b-4 border-sky-800 text-white shadow-xl flex flex-col items-center justify-center font-extrabold text-[10px] cursor-pointer touch-none"
+            aria-label="Yukarı uç"
+          >
+            <ArrowUp className="w-4 h-4" />
+            <span>Yukarı</span>
+          </button>
+          <button
+            type="button"
+            onPointerDown={() => {
+              flyVertRef.current = -1;
+            }}
+            onPointerUp={() => {
+              flyVertRef.current = 0;
+            }}
+            onPointerLeave={() => {
+              flyVertRef.current = 0;
+            }}
+            onPointerCancel={() => {
+              flyVertRef.current = 0;
+            }}
+            className="w-14 h-14 rounded-full bg-indigo-600 hover:bg-indigo-500 border-b-4 border-indigo-900 text-white shadow-xl flex flex-col items-center justify-center font-extrabold text-[10px] cursor-pointer touch-none"
+            aria-label="Aşağı in"
+          >
+            <ArrowDown className="w-4 h-4" />
+            <span>Aşağı</span>
+          </button>
         </div>
       )}
 
@@ -1083,6 +1536,175 @@ export function SayiKralligiGame({
           onUsePotion={handleUsePotion}
           onWin={handleBattleWin}
           onClose={() => setActiveBattle(null)}
+        />
+      )}
+
+      {/* Real-Time Firebase Online Room Modal */}
+      {onlineModalOpen && (
+        <OnlineRoomModal
+          title="Sayı Krallığı 3D"
+          authReady={online.authReady}
+          user={online.user}
+          roomCode={online.roomCode}
+          isHost={online.isHost}
+          busy={online.busy}
+          errorMsg={online.errorMsg}
+          emailProviderDisabled={online.emailProviderDisabled}
+          players={online.players}
+          onSignIn={online.signIn}
+          onLoginAsGuest={online.loginAsGuest}
+          onLoginWithPassword={online.loginWithPassword}
+          onRegisterWithPassword={online.registerWithPassword}
+          onSendVerification={online.sendVerificationEmail}
+          onRefreshAuth={online.refreshAuthUser}
+          onSignOut={online.signOutUser}
+          onCreateRoom={online.createRoom}
+          onJoinRoom={online.joinRoom}
+          onLeaveRoom={online.leaveRoom}
+          onSendEmote={online.sendEmote}
+          onClose={() => setOnlineModalOpen(false)}
+        />
+      )}
+
+      {accountModalOpen && (
+        <RpgAccountModal
+          user={online.user}
+          hero={hero}
+          isAdmin={isAdmin}
+          cloudStatus={cloudStatus}
+          authBusy={online.busy}
+          authError={online.errorMsg}
+          onClearError={() => online.setErrorMsg(null)}
+          onLoginAsGuest={async (nick) => {
+            const ok = await online.loginAsGuest(nick);
+            if (ok) flashToast(`Hoş geldin, ${nick.trim()}!`);
+            return ok;
+          }}
+          onLogin={online.loginWithPassword}
+          onRegister={online.registerWithPassword}
+          onLogout={online.signOutUser}
+          onOpenAdmin={() => setAdminModalOpen(true)}
+          onClose={() => setAccountModalOpen(false)}
+        />
+      )}
+
+      {adminModalOpen && (
+        <RpgAdminModal
+          isAdmin={isAdmin}
+          hero={hero}
+          flyMode={flyMode}
+          speedMult={speedMult}
+          noclip={noclip}
+          onToggleFly={() => {
+            playWhooshSound(settings.soundEnabled);
+            setFlyMode((p) => !p);
+          }}
+          onSetSpeedMult={(m) => {
+            playTapSound(settings.soundEnabled);
+            setSpeedMult(m);
+          }}
+          onToggleNoclip={() => {
+            playWhooshSound(settings.soundEnabled);
+            setNoclip((p) => !p);
+          }}
+          onTeleport={(tx, tz, label, ty) => {
+            playTeleportSound(settings.soundEnabled);
+            teleportRef.current?.(tx, tz, ty);
+            if (typeof ty === 'number' && ty > 1) setFlyMode(true);
+            flashToast(`${label} konumuna ışınlandın!`);
+          }}
+          onAddStats={(delta) => {
+            if (!isAdmin) return;
+            if (delta.level || delta.unlockedWorld) playLevelUpSound(settings.soundEnabled);
+            else playCoinSound(settings.soundEnabled);
+            updateHero((prev) => ({
+              ...prev,
+              coins: Math.max(0, prev.coins + (delta.coins ?? 0)),
+              level: Math.max(1, prev.level + (delta.level ?? 0)),
+              skillPoints: Math.max(0, prev.skillPoints + (delta.skillPoints ?? 0)),
+              unlockedWorld: Math.max(1, Math.min(RPG_WORLDS.length, prev.unlockedWorld + (delta.unlockedWorld ?? 0))),
+            }));
+            flashToast('Kurucu eklemesi yapıldı!');
+          }}
+          onSetStats={(patch) => {
+            if (!isAdmin) return;
+            playLevelUpSound(settings.soundEnabled);
+            updateHero((prev) => ({
+              ...prev,
+              coins: patch.coins !== undefined ? Math.max(0, patch.coins) : prev.coins,
+              level: patch.level !== undefined ? Math.max(1, patch.level) : prev.level,
+              skillPoints: patch.skillPoints !== undefined ? Math.max(0, patch.skillPoints) : prev.skillPoints,
+              unlockedWorld:
+                patch.unlockedWorld !== undefined
+                  ? Math.max(1, Math.min(RPG_WORLDS.length, patch.unlockedWorld))
+                  : prev.unlockedWorld,
+            }));
+            flashToast('Değer güncellendi!');
+          }}
+          onUnlockAllWorlds={() => {
+            if (!isAdmin) return;
+            playLevelUpSound(settings.soundEnabled);
+            updateHero((prev) => ({ ...prev, unlockedWorld: RPG_WORLDS.length }));
+            flashToast('15 dünyanın tamamı açıldı!');
+          }}
+          onUnlockAllItems={() => {
+            if (!isAdmin) return;
+            playEquipSound(settings.soundEnabled);
+            updateHero((prev) => ({ ...prev, ownedItems: SHOP_ITEMS.map((i) => i.id) }));
+            flashToast('Tüm eşyalar açıldı!');
+          }}
+          onUnlockAllPets={() => {
+            if (!isAdmin) return;
+            playEquipSound(settings.soundEnabled);
+            updateHero((prev) => ({ ...prev, ownedPets: PETS.map((p) => p.id) }));
+            flashToast('Tüm evcil hayvanlar açıldı!');
+          }}
+          onUnlockAllSkills={() => {
+            if (!isAdmin) return;
+            playLevelUpSound(settings.soundEnabled);
+            updateHero((prev) => ({ ...prev, unlockedSkills: PLAYER_SKILLS.map((s) => s.id) }));
+            flashToast('Tüm yetenekler açıldı!');
+          }}
+          onGrantPotions={() => {
+            if (!isAdmin) return;
+            playCoinSound(settings.soundEnabled);
+            updateHero((prev) => {
+              const next = { ...prev.potions };
+              for (const p of POTIONS) next[p.id] = (next[p.id] ?? 0) + 10;
+              return { ...prev, potions: next };
+            });
+            flashToast('Tüm iksirlerden +10 eklendi!');
+          }}
+          onRespawnEnemies={() => {
+            if (!isAdmin) return;
+            playWhooshSound(settings.soundEnabled);
+            updateHero((prev) => ({ ...prev, defeatedEnemyIds: [] }));
+            flashToast('Tüm düşmanlar yeniden doğdu!');
+          }}
+          onTravelWorld={(wId) => {
+            playTeleportSound(settings.soundEnabled);
+            updateHero((prev) => ({
+              ...prev,
+              unlockedWorld: Math.max(prev.unlockedWorld, wId),
+              currentWorld: wId,
+              lastX: -3.5,
+              lastZ: 1.5,
+            }));
+            flashToast(`${wId}. dünyaya ışınlandın!`);
+          }}
+          onClose={() => setAdminModalOpen(false)}
+        />
+      )}
+
+      {/* Real-Time Room Chat Panel */}
+      {online.roomCode && online.user && !anyModalOpen && (
+        <RoomChatPanel
+          roomCode={online.roomCode}
+          currentUid={online.user.uid}
+          messages={online.messages}
+          onSendMessage={online.sendChatMessage}
+          soundEnabled={settings.soundEnabled}
+          bottomOffsetClass={settings.inputMode === 'touch' ? 'bottom-40' : 'bottom-16'}
         />
       )}
 

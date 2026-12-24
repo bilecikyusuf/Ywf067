@@ -85,18 +85,18 @@ jobs:
           java-version: '17'
       - name: Bagimliliklari kur
         run: npm install --legacy-peer-deps
-      - name: Capacitor Android araclarini kur (Android 6.0+ uyumlu)
-        run: npm install --no-save --legacy-peer-deps @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+      - name: Capacitor Android araclarini kur (Android 5.1+ uyumlu)
+        run: npm install --no-save --legacy-peer-deps @capacitor/core@5 @capacitor/cli@5 @capacitor/android@5
       - name: Web paketini derle (cevrimdisi)
         env:
           ELECTRON_BUILD: 'true'
         run: npm run build
-      - name: Android projesini olustur ve minSdkVersion 23 (Android 6.0) ayarla
+      - name: Android projesini olustur ve minSdkVersion 22 (Android 5.1) ayarla
         run: |
           rm -rf android
           npx cap add android
-          sed -i 's/minSdkVersion = [0-9]*/minSdkVersion = 23/' android/variables.gradle || true
-          APP_VER=$(node -p "require('./electron-builder.json').extraMetadata.version || '1.6.2'")
+          sed -i 's/minSdkVersion = [0-9]*/minSdkVersion = 22/' android/variables.gradle || true
+          APP_VER=$(node -p "require('./electron-builder.json').extraMetadata.version || '1.6.3'")
           echo "APP_VER=$APP_VER" >> $GITHUB_ENV
           sed -i "s/versionName \".*\"/versionName \"$APP_VER\"/" android/app/build.gradle || true
           if [ -f public/pwa-512x512.png ]; then
@@ -145,8 +145,8 @@ jobs:
             gh release create en-guncel \
               --repo "${{ github.repository }}" \
               --target "${{ github.sha }}" \
-              --title "Sayi Arenasi - Indir (Windows EXE, Pardus ve Android APK)" \
-              --notes "Windows icin .exe, Pardus (ETAP) akilli tahta icin .deb/.AppImage, Android 6.0+ telefon ve tablet icin .apk dosyasini indirip kurabilirsin. iPhone/iPad (iOS) icin Safari'den acip Paylas -> Ana Ekrana Ekle diyerek tam ekran oynayabilirsin." \
+              --title "Sayi Arenasi v1.6.3 - Indir (Windows EXE, Pardus ve Android APK)" \
+              --notes "v1.6.3: 12.950+ benzersiz soru, Sayi Kralligi savas hasar/buyu efektleri, tavsan-kedi-kopekler ve yeni 3. oyun Serbest Dunya 3D eklendi. Android 5.1+ tablet ve telefon icin .apk indirilebilir (Android 4.x sistem WebView'i WebGL ve modern arayuz desteklemez)." \
               --latest
           OLD_ASSETS=$(gh release view en-guncel --repo "${{ github.repository }}" --json assets --jq '.assets[].name' || true)
           if [ -n "$OLD_ASSETS" ]; then

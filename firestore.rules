@@ -1,0 +1,420 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Hardened Helpers ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && request.auth.token.email == 'ywf067@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoomId(roomId) {
+      return roomId is string && roomId.size() == 6 && roomId.matches('^[A-Z0-9]{6}$');
+    }
+
+    function isValidHexColor(col) {
+      return col is string && col.size() == 7 && col.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    function isRoomExists(roomId) {
+      return exists(/databases/$(database)/documents/rooms/$(roomId));
+    }
+
+    function isRoomMember(roomId) {
+      return exists(/databases/$(database)/documents/rooms/$(roomId)/players/$(request.auth.uid));
+    }
+
+    // --- Validation Blueprints (anti-update-gap, zero diff()/existing() inside) ---
+    function isValidRoom(data) {
+      return data.keys().hasAll(['hostUid', 'gameType', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['hostUid', 'gameType', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.hostUid)
+        && data.gameType in ['sayi_kralligi', 'serbest_dunya']
+        && data.status in ['active', 'closed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlayer(data) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'gender',
+          'hairStyle',
+          'hairColor',
+          'outfitColor',
+          'worldId',
+          'x',
+          'y',
+          'z',
+          'yaw',
+          'emote',
+          'emoteId',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'gender',
+          'hairStyle',
+          'hairColor',
+          'outfitColor',
+          'worldId',
+          'x',
+          'y',
+          'z',
+          'yaw',
+          'emote',
+          'emoteId',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 24
+        && data.gender in ['boy', 'girl']
+        && data.hairStyle in ['short', 'curly', 'long', 'spiky', 'bun', 'ponytail', 'buns']
+        && isValidHexColor(data.hairColor)
+        && isValidHexColor(data.outfitColor)
+        && data.worldId is int
+        && data.worldId >= 1
+        && data.worldId <= 100
+        && data.x is number && data.x >= -180 && data.x <= 180
+        && data.y is number && data.y >= 0 && data.y <= 20
+        && data.z is number && data.z >= -180 && data.z <= 180
+        && data.yaw is number && data.yaw >= -10 && data.yaw <= 10
+        && data.emote is string && data.emote.size() <= 32
+        && data.emoteId is int && data.emoteId >= 0 && data.emoteId <= 1000000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBlock(data) {
+      return data.keys().hasAll(['x', 'y', 'z', 'color', 'authorUid', 'createdAt'])
+        && data.keys().hasOnly(['x', 'y', 'z', 'color', 'authorUid', 'createdAt'])
+        && data.x is int && data.x >= -180 && data.x <= 180
+        && data.y is int && data.y >= 0 && data.y <= 16
+        && data.z is int && data.z >= -180 && data.z <= 180
+        && isValidHexColor(data.color)
+        && isValidId(data.authorUid)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMessage(data) {
+      return data.keys().hasAll(['roomId', 'senderUid', 'senderName', 'senderColor', 'text', 'createdAt'])
+        && data.keys().hasOnly(['roomId', 'senderUid', 'senderName', 'senderColor', 'text', 'createdAt'])
+        && isValidRoomId(data.roomId)
+        && isValidId(data.senderUid)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 24
+        && isValidHexColor(data.senderColor)
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 160
+        && data.createdAt is timestamp;
+    }
+
+    function isValidProfile(data) {
+      return data.keys().hasAll([
+          'uid',
+          'username',
+          'coins',
+          'xp',
+          'level',
+          'eps',
+          'psm',
+          'gems',
+          'quizScore',
+          'monstersDefeated',
+          'unlockedDistrict',
+          'selectedOutfitId',
+          'selectedCarId',
+          'ownedOutfitCount',
+          'ownedCars',
+          'houseWallColor',
+          'houseRoofColor',
+          'houseName',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'username',
+          'coins',
+          'xp',
+          'level',
+          'eps',
+          'psm',
+          'gems',
+          'quizScore',
+          'monstersDefeated',
+          'unlockedDistrict',
+          'selectedOutfitId',
+          'selectedCarId',
+          'ownedOutfitCount',
+          'ownedCars',
+          'houseWallColor',
+          'houseRoofColor',
+          'houseName',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.username is string
+        && data.username.size() >= 2
+        && data.username.size() <= 24
+        && data.coins is int && data.coins >= 0 && data.coins <= 10000000
+        && data.xp is int && data.xp >= 0 && data.xp <= 10000000
+        && data.level is int && data.level >= 1 && data.level <= 999
+        && data.eps is int && data.eps >= 0 && data.eps <= 10000000
+        && data.psm is int && data.psm >= 0 && data.psm <= 10000000
+        && data.gems is int && data.gems >= 0 && data.gems <= 1000000
+        && data.quizScore is int && data.quizScore >= 0 && data.quizScore <= 1000000
+        && data.monstersDefeated is int && data.monstersDefeated >= 0 && data.monstersDefeated <= 1000000
+        && data.unlockedDistrict is int && data.unlockedDistrict >= 1 && data.unlockedDistrict <= 100
+        && isValidId(data.selectedOutfitId)
+        && isValidId(data.selectedCarId)
+        && data.ownedOutfitCount is int && data.ownedOutfitCount >= 1 && data.ownedOutfitCount <= 350
+        && data.ownedCars is list && data.ownedCars.size() <= 20
+        && (data.ownedCars.size() == 0 || (data.ownedCars[0] is string && data.ownedCars[0].size() <= 32))
+        && isValidHexColor(data.houseWallColor)
+        && isValidHexColor(data.houseRoofColor)
+        && data.houseName is string && data.houseName.size() >= 1 && data.houseName.size() <= 32
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHouse(data) {
+      return data.keys().hasAll([
+          'uid',
+          'houseName',
+          'wallColor',
+          'roofColor',
+          'bedColor',
+          'floorStyle',
+          'houseLevel',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'houseName',
+          'wallColor',
+          'roofColor',
+          'bedColor',
+          'floorStyle',
+          'houseLevel',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.houseName is string && data.houseName.size() >= 1 && data.houseName.size() <= 32
+        && isValidHexColor(data.wallColor)
+        && isValidHexColor(data.roofColor)
+        && isValidHexColor(data.bedColor)
+        && data.floorStyle in ['wood', 'marble', 'carpet', 'checker']
+        && data.houseLevel is int && data.houseLevel >= 1 && data.houseLevel <= 20
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Owner-isolated cross-device profiles (zero passwords/emails) ---
+    match /userProfiles/{userId} {
+      allow get: if (isSignedIn() && request.auth.uid == userId) || isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() || (isSignedIn() && request.auth.uid == userId);
+    }
+
+    // --- Owner-isolated private custom house settings ---
+    match /userHouses/{userId} {
+      allow get: if (isSignedIn() && request.auth.uid == userId) || isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidHouse(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidHouse(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() || (isSignedIn() && request.auth.uid == userId);
+    }
+
+    // --- Rooms (keyed by 6-char room code; list restricted to admin) ---
+    match /rooms/{roomId} {
+      allow get: if isSignedIn() && isValidRoomId(roomId);
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn()
+        && isValidRoomId(roomId)
+        && isValidRoom(incoming())
+        && incoming().hostUid == request.auth.uid
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidRoomId(roomId)
+        && isValidRoom(incoming())
+        && existing().status == 'active'
+        && (existing().hostUid == request.auth.uid || isAdmin())
+        && incoming().hostUid == existing().hostUid
+        && incoming().gameType == existing().gameType
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isSignedIn()
+        && isValidRoomId(roomId)
+        && (existing().hostUid == request.auth.uid || isAdmin());
+
+      // --- Players subcollection (zero PII; Master Gate checks parent room exists) ---
+      match /players/{playerId} {
+        allow get: if isSignedIn()
+          && isValidRoomId(roomId)
+          && isValidId(playerId)
+          && isRoomExists(roomId);
+
+        allow list: if isSignedIn()
+          && isValidRoomId(roomId)
+          && resource.data.worldId >= 1
+          && isRoomExists(roomId);
+
+        allow create: if isSignedIn()
+          && isValidRoomId(roomId)
+          && isValidId(playerId)
+          && playerId == request.auth.uid
+          && isValidPlayer(incoming())
+          && incoming().uid == request.auth.uid
+          && incoming().updatedAt == request.time
+          && isRoomExists(roomId);
+
+        allow update: if isSignedIn()
+          && isValidRoomId(roomId)
+          && isValidId(playerId)
+          && playerId == request.auth.uid
+          && isValidPlayer(incoming())
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName',
+            'gender',
+            'hairStyle',
+            'hairColor',
+            'outfitColor',
+            'worldId',
+            'x',
+            'y',
+            'z',
+            'yaw',
+            'emote',
+            'emoteId',
+            'updatedAt'
+          ])
+          && isRoomExists(roomId);
+
+        allow delete: if isSignedIn()
+          && isValidRoomId(roomId)
+          && isValidId(playerId)
+          && (playerId == request.auth.uid || isAdmin());
+      }
+
+      // --- Shared voxel blocks (Serbest Dünya 3D collaborative building) ---
+      match /blocks/{blockId} {
+        allow get: if isSignedIn()
+          && isValidRoomId(roomId)
+          && isValidId(blockId)
+          && isRoomExists(roomId);
+
+        allow list: if isSignedIn()
+          && isValidRoomId(roomId)
+          && resource.data.y >= 0
+          && isRoomExists(roomId);
+
+        allow create: if isSignedIn()
+          && isValidRoomId(roomId)
+          && isValidId(blockId)
+          && isValidBlock(incoming())
+          && incoming().authorUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && isRoomExists(roomId)
+          && isRoomMember(roomId);
+
+        allow update: if false;
+
+        allow delete: if isSignedIn()
+          && isValidRoomId(roomId)
+          && isValidId(blockId)
+          && (isRoomMember(roomId) || isAdmin());
+      }
+
+      // --- Real-time room chat messages (members-only, immutable) ---
+      match /messages/{messageId} {
+        allow get: if isSignedIn()
+          && isValidRoomId(roomId)
+          && isValidId(messageId)
+          && isRoomExists(roomId)
+          && isRoomMember(roomId);
+
+        allow list: if isSignedIn()
+          && isValidRoomId(roomId)
+          && resource.data.roomId == roomId
+          && isRoomExists(roomId)
+          && isRoomMember(roomId);
+
+        allow create: if isSignedIn()
+          && isValidRoomId(roomId)
+          && isValidId(messageId)
+          && isValidMessage(incoming())
+          && incoming().roomId == roomId
+          && incoming().senderUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && isRoomExists(roomId)
+          && isRoomMember(roomId);
+
+        allow update: if false;
+
+        allow delete: if isSignedIn()
+          && isValidRoomId(roomId)
+          && isValidId(messageId)
+          && (existing().senderUid == request.auth.uid || isAdmin());
+      }
+    }
+  }
+}

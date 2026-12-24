@@ -3,6 +3,7 @@ import type { GradeId } from './curriculum';
 export type GameScreen =
   | 'LAUNCHER'
   | 'SAYI_KRALLIGI'
+  | 'SERBEST_DUNYA'
   | 'GRADE_SELECT'
   | 'TITLE_MENU'
   | 'PLAYING'

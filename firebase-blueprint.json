@@ -1,0 +1,339 @@
+{
+  "entities": {
+    "Room": {
+      "title": "Room",
+      "description": "Online multiplayer room identified by a 6-character code for Sayı Krallığı 3D or Serbest Dünya 3D.",
+      "type": "object",
+      "properties": {
+        "hostUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the room creator.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "gameType": {
+          "type": "string",
+          "description": "Game mode hosting the room.",
+          "enum": ["sayi_kralligi", "serbest_dunya"]
+        },
+        "status": {
+          "type": "string",
+          "description": "Room lifecycle state.",
+          "enum": ["active", "closed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["hostUid", "gameType", "status", "createdAt", "updatedAt"]
+    },
+    "RoomPlayer": {
+      "title": "RoomPlayer",
+      "description": "Public avatar presence state for a player inside a room (zero PII).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player character nickname shown over 3D avatar.",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["boy", "girl"]
+        },
+        "hairStyle": {
+          "type": "string",
+          "maxLength": 20,
+          "enum": ["short", "curly", "long", "spiky", "bun", "ponytail", "buns"]
+        },
+        "hairColor": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "outfitColor": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "worldId": {
+          "type": "integer",
+          "description": "Current world/district index (1..100)."
+        },
+        "x": {
+          "type": "number",
+          "description": "Player X coordinate."
+        },
+        "y": {
+          "type": "number",
+          "description": "Player Y coordinate."
+        },
+        "z": {
+          "type": "number",
+          "description": "Player Z coordinate."
+        },
+        "yaw": {
+          "type": "number",
+          "description": "Player facing rotation in radians."
+        },
+        "emote": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Optional classroom-safe quick emote text."
+        },
+        "emoteId": {
+          "type": "integer",
+          "description": "Monotonic counter incremented when sending an emote."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last position/emote sync."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "gender",
+        "hairStyle",
+        "hairColor",
+        "outfitColor",
+        "worldId",
+        "x",
+        "y",
+        "z",
+        "yaw",
+        "emote",
+        "emoteId",
+        "updatedAt"
+      ]
+    },
+    "RoomBlock": {
+      "title": "RoomBlock",
+      "description": "Shared voxel block placed in a Serbest Dünya 3D multiplayer room.",
+      "type": "object",
+      "properties": {
+        "x": { "type": "integer" },
+        "y": { "type": "integer" },
+        "z": { "type": "integer" },
+        "color": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "authorUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["x", "y", "z", "color", "authorUid", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Cross-device Serbest Dünya 3D account progress (zero passwords or emails).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 24,
+          "pattern": "^[a-zA-Z0-9_\\-ğüşöçıİĞÜŞÖÇ ]+$"
+        },
+        "coins": { "type": "integer" },
+        "xp": { "type": "integer" },
+        "level": { "type": "integer" },
+        "eps": { "type": "integer" },
+        "psm": { "type": "integer" },
+        "gems": { "type": "integer" },
+        "quizScore": { "type": "integer" },
+        "monstersDefeated": { "type": "integer" },
+        "unlockedDistrict": { "type": "integer" },
+        "selectedOutfitId": {
+          "type": "string",
+          "maxLength": 48,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "selectedCarId": {
+          "type": "string",
+          "maxLength": 48,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownedOutfitCount": { "type": "integer" },
+        "ownedCars": {
+          "type": "array",
+          "maxItems": 20,
+          "items": { "type": "string", "maxLength": 32 }
+        },
+        "houseWallColor": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "houseRoofColor": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "houseName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "username",
+        "coins",
+        "xp",
+        "level",
+        "eps",
+        "psm",
+        "gems",
+        "quizScore",
+        "monstersDefeated",
+        "unlockedDistrict",
+        "selectedOutfitId",
+        "selectedCarId",
+        "ownedOutfitCount",
+        "ownedCars",
+        "houseWallColor",
+        "houseRoofColor",
+        "houseName",
+        "updatedAt"
+      ]
+    },
+    "UserHouse": {
+      "title": "UserHouse",
+      "description": "Private customizable home settings synced across PC and smartboard.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "houseName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "wallColor": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "roofColor": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "bedColor": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "floorStyle": {
+          "type": "string",
+          "enum": ["wood", "marble", "carpet", "checker"]
+        },
+        "houseLevel": { "type": "integer" },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "houseName", "wallColor", "roofColor", "bedColor", "floorStyle", "houseLevel", "updatedAt"]
+    },
+    "RoomMessage": {
+      "title": "RoomMessage",
+      "description": "Real-time chat message sent inside an active multiplayer room.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$"
+        },
+        "senderUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "senderColor": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["roomId", "senderUid", "senderName", "senderColor", "text", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/Room" },
+      "description": "Active multiplayer room documents keyed by 6-character alphanumeric room codes."
+    },
+    "/rooms/{roomId}/players/{playerId}": {
+      "schema": { "$ref": "#/entities/RoomPlayer" },
+      "description": "Live 3D avatar positions, looks, and quick emotes for players in the room."
+    },
+    "/rooms/{roomId}/blocks/{blockId}": {
+      "schema": { "$ref": "#/entities/RoomBlock" },
+      "description": "Shared voxel blocks built collaboratively in Serbest Dünya 3D rooms."
+    },
+    "/rooms/{roomId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/RoomMessage" },
+      "description": "Live classroom-safe chat messages inside a multiplayer room."
+    },
+    "/userProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-isolated Serbest Dünya 3D progress synced between PC and smartboard."
+    },
+    "/userHouses/{userId}": {
+      "schema": { "$ref": "#/entities/UserHouse" },
+      "description": "Owner-isolated private house design synced between PC and smartboard."
+    }
+  }
+}

@@ -4,8 +4,10 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { PETS, type RpgEnemyTemplate, type RpgHeroSave, type RpgWorldDef } from '../../../types/rpg';
 import {
   buildBiomeProp3D,
+  buildButterfly3D,
   buildCloud3D,
   buildCottage3D,
+  buildCritter3D,
   buildElder3D,
   buildEnemy3D,
   buildHero3D,
@@ -14,7 +16,10 @@ import {
   buildShopStall3D,
   createGroundTexture,
   setFastMaterialsMode,
+  type CritterKind,
 } from './builders';
+import { createDefaultHero } from '../../../utils/rpgStorage';
+import type { OnlinePlayerState } from '../../../hooks/useOnlineRoom';
 
 export interface NearbyTargetInfo {
   kind: 'elder' | 'shop' | 'portal' | 'enemy';
@@ -36,6 +41,13 @@ interface SayiKralligiWorld3DProps {
   onNearbyChange: (target: NearbyTargetInfo | null) => void;
   onSelectTarget: (target: NearbyTargetInfo) => void;
   onPositionCommit: (x: number, z: number) => void;
+  remotePlayers?: OnlinePlayerState[];
+  onPoseSync?: (x: number, y: number, z: number, yaw: number, worldId: number) => void;
+  flyMode?: boolean;
+  speedMult?: 1 | 2 | 4 | 8;
+  noclip?: boolean;
+  flyVertRef?: React.MutableRefObject<number>;
+  teleportRef?: React.MutableRefObject<((x: number, z: number, y?: number) => void) | null>;
 }
 
 // World layout landmarks (centered around 0,0)
@@ -94,9 +106,17 @@ export function SayiKralligiWorld3D({
   onNearbyChange,
   onSelectTarget,
   onPositionCommit,
+  remotePlayers = [],
+  onPoseSync,
+  flyMode = false,
+  speedMult = 1,
+  noclip = false,
+  flyVertRef,
+  teleportRef,
 }: SayiKralligiWorld3DProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const labelRefs = useRef<Map<string, HTMLButtonElement | null>>(new Map());
+  const remoteLabelRefs = useRef<Map<string, HTMLDivElement | null>>(new Map());
   const miniHeroRef = useRef<HTMLDivElement>(null);
   const [webglError, setWebglError] = useState(false);
 
@@ -110,6 +130,13 @@ export function SayiKralligiWorld3D({
   const onNearbyRef = useRef(onNearbyChange);
   const onSelectRef = useRef(onSelectTarget);
   const onCommitRef = useRef(onPositionCommit);
+  const remotePlayersRef = useRef<OnlinePlayerState[]>(remotePlayers);
+  const onPoseSyncRef = useRef(onPoseSync);
+  const flyModeRef = useRef(flyMode);
+  const speedMultRef = useRef(speedMult);
+  const noclipRef = useRef(noclip);
+  const flyVertLocalRef = useRef(0);
+  const activeFlyVertRef = flyVertRef ?? flyVertLocalRef;
 
   heroRef.current = hero;
   worldRef.current = world;
@@ -120,6 +147,11 @@ export function SayiKralligiWorld3D({
   onNearbyRef.current = onNearbyChange;
   onSelectRef.current = onSelectTarget;
   onCommitRef.current = onPositionCommit;
+  remotePlayersRef.current = remotePlayers;
+  onPoseSyncRef.current = onPoseSync;
+  flyModeRef.current = flyMode;
+  speedMultRef.current = speedMult;
+  noclipRef.current = noclip;
 
   // Dynamic hero appearance key so changing gender/hair/outfit rebuilds ONLY hero mesh
   const heroLookKey = [
@@ -137,8 +169,9 @@ export function SayiKralligiWorld3D({
   const rebuildWorldFnRef = useRef<((w: RpgWorldDef, es: RpgEnemyTemplate[]) => void) | null>(null);
   const rebuildHeroFnRef = useRef<((h: RpgHeroSave) => void) | null>(null);
   const firstWorldRenderRef = useRef(true);
-  const heroPosRef = useRef<{ x: number; z: number }>({
+  const heroPosRef = useRef<{ x: number; y: number; z: number }>({
     x: THREE.MathUtils.clamp(hero.lastX, -PLAY_LIMIT_X + 1, PLAY_LIMIT_X - 1),
+    y: 0,
     z: THREE.MathUtils.clamp(hero.lastZ, -PLAY_LIMIT_Z + 1, PLAY_LIMIT_Z - 1),
   });
 
@@ -157,6 +190,7 @@ export function SayiKralligiWorld3D({
       if (prevWorldIdRef.current !== world.id) {
         prevWorldIdRef.current = world.id;
         heroPosRef.current.x = -3.5;
+        heroPosRef.current.y = 0;
         heroPosRef.current.z = 1.5;
         onCommitRef.current(-3.5, 1.5);
       }
@@ -257,6 +291,25 @@ export function SayiKralligiWorld3D({
       phase: number;
     }[] = [];
     let clouds: { group: THREE.Group; speed: number; baseZ: number }[] = [];
+    let critters: {
+      rig: ReturnType<typeof buildCritter3D>;
+      homeX: number;
+      homeZ: number;
+      targetX: number;
+      targetZ: number;
+      speed: number;
+      wait: number;
+      phase: number;
+    }[] = [];
+    let butterflies: {
+      rig: ReturnType<typeof buildButterfly3D>;
+      centerX: number;
+      centerZ: number;
+      radius: number;
+      speed: number;
+      phase: number;
+      height: number;
+    }[] = [];
     let groundTexture: THREE.CanvasTexture | null = null;
     let clickableProxies: THREE.Mesh[] = [];
 
@@ -264,6 +317,14 @@ export function SayiKralligiWorld3D({
     let heroRig = buildHero3D(heroRef.current);
     heroRig.group.position.set(heroPosRef.current.x, 0, heroPosRef.current.z);
     scene.add(heroRig.group);
+
+    // Remote online players container & cache
+    const remoteGroup = new THREE.Group();
+    scene.add(remoteGroup);
+    const remoteRigs = new Map<
+      string,
+      { rig: ReturnType<typeof buildHero3D>; lookKey: string; pos: THREE.Vector3; yaw: number }
+    >();
 
     // Optional Equipped 3D Pet companion
     let petRig: ReturnType<typeof buildPet3D> | null = null;
@@ -333,6 +394,8 @@ export function SayiKralligiWorld3D({
       }
       enemyRigs = [];
       clouds = [];
+      critters = [];
+      butterflies = [];
       clickableProxies = [];
 
       // Atmosphere matching biome
@@ -474,6 +537,63 @@ export function SayiKralligiWorld3D({
         clouds.push({ group: c, speed: 0.6 + (i % 3) * 0.35, baseZ: cz });
       }
 
+      // Cute ground critters (tavşanlar, kediler, köpekler!)
+      const critterSpecs: { kind: CritterKind; hex: string; x: number; z: number }[] = fastMode
+        ? [
+            { kind: 'bunny', hex: '#f8fafc', x: -4.2, z: 5.5 },
+            { kind: 'bunny', hex: '#fde68a', x: 5.2, z: -6.8 },
+            { kind: 'cat', hex: '#fb923c', x: -5.5, z: -6.5 },
+            { kind: 'cat', hex: '#cbd5e1', x: 2.2, z: 8.6 },
+            { kind: 'dog', hex: '#d97706', x: -1.8, z: 6.8 },
+            { kind: 'dog', hex: '#fef3c7', x: 6.8, z: 7.4 },
+          ]
+        : [
+            { kind: 'bunny', hex: '#f8fafc', x: -4.2, z: 5.5 },
+            { kind: 'bunny', hex: '#fde68a', x: 5.2, z: -6.8 },
+            { kind: 'bunny', hex: '#f5d0fe', x: -11.5, z: 3.2 },
+            { kind: 'cat', hex: '#fb923c', x: -5.5, z: -6.5 },
+            { kind: 'cat', hex: '#cbd5e1', x: 2.2, z: 8.6 },
+            { kind: 'cat', hex: '#fde68a', x: -10.8, z: -1.2 },
+            { kind: 'dog', hex: '#d97706', x: -1.8, z: 6.8 },
+            { kind: 'dog', hex: '#fef3c7', x: 6.8, z: 7.4 },
+            { kind: 'dog', hex: '#a16207', x: 1.5, z: -8.2 },
+          ];
+      critterSpecs.forEach((sp, i) => {
+        const rig = buildCritter3D(sp.kind, sp.hex);
+        rig.group.position.set(sp.x, 0, sp.z);
+        rig.group.rotation.y = i * 1.1;
+        worldGroup.add(rig.group);
+        critters.push({
+          rig,
+          homeX: sp.x,
+          homeZ: sp.z,
+          targetX: sp.x,
+          targetZ: sp.z,
+          speed: sp.kind === 'bunny' ? 2.1 : sp.kind === 'dog' ? 2.2 : 1.5,
+          wait: 0.4 + (i % 3) * 0.9,
+          phase: i * 1.3,
+        });
+      });
+
+      // Gentle fluttering butterflies over flower patches
+      const bColors = ['#f472b6', '#fde047', '#38bdf8', '#c084fc'];
+      const bCount = fastMode ? 4 : 8;
+      for (let i = 0; i < bCount; i++) {
+        const rig = buildButterfly3D(bColors[i % bColors.length]);
+        const cx = Math.sin(i * 2.4) * 10.5;
+        const cz = Math.cos(i * 1.9) * 8.5;
+        worldGroup.add(rig.group);
+        butterflies.push({
+          rig,
+          centerX: cx,
+          centerZ: cz,
+          radius: 1.6 + (i % 3) * 0.7,
+          speed: 0.9 + (i % 3) * 0.28,
+          phase: i * 0.85,
+          height: 1.2 + (i % 3) * 0.35,
+        });
+      }
+
       // Village Cottage
       const cottage = buildCottage3D(w.roofColor);
       cottage.position.copy(COTTAGE_POS);
@@ -531,11 +651,23 @@ export function SayiKralligiWorld3D({
       scene.remove(heroRig.group);
       disposeObject(heroRig.group);
       heroRig = buildHero3D(h);
-      heroRig.group.position.set(heroPosRef.current.x, 0, heroPosRef.current.z);
+      heroRig.group.position.set(heroPosRef.current.x, heroPosRef.current.y, heroPosRef.current.z);
       heroRig.group.rotation.y = heroFacingYaw;
       scene.add(heroRig.group);
       rebuildPet(h.equippedPet);
     };
+
+    if (teleportRef) {
+      teleportRef.current = (tx: number, tz: number, ty?: number) => {
+        const limitX = noclipRef.current || flyModeRef.current ? 60 : PLAY_LIMIT_X;
+        const limitZ = noclipRef.current || flyModeRef.current ? 60 : PLAY_LIMIT_Z;
+        heroPosRef.current.x = THREE.MathUtils.clamp(tx, -limitX, limitX);
+        heroPosRef.current.z = THREE.MathUtils.clamp(tz, -limitZ, limitZ);
+        heroPosRef.current.y =
+          typeof ty === 'number' && Number.isFinite(ty) ? THREE.MathUtils.clamp(ty, 0, 40) : 0;
+        onCommitRef.current(heroPosRef.current.x, heroPosRef.current.z);
+      };
+    }
 
     if (!isSoftwareGl) {
       renderer.compile(scene, camera);
@@ -545,11 +677,26 @@ export function SayiKralligiWorld3D({
     const keys = new Set<string>();
     const onKeyDown = (e: KeyboardEvent) => {
       if (pausedRef.current) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
       const k = e.key.toLowerCase();
-      if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd'].includes(k)) {
+      if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd', 'q', 'c'].includes(k)) {
         e.preventDefault();
         keys.add(k);
-      } else if (k === 'e' || k === 'enter' || k === ' ') {
+      } else if (k === ' ' || k === 'e') {
+        if (flyModeRef.current && (k === ' ' || k === 'e') && !lastNearby) {
+          e.preventDefault();
+          keys.add(k);
+        } else if (k === 'e' || k === ' ') {
+          if (lastNearby) {
+            e.preventDefault();
+            onSelectRef.current(lastNearby);
+          } else if (flyModeRef.current) {
+            e.preventDefault();
+            keys.add(k);
+          }
+        }
+      } else if (k === 'enter') {
         if (lastNearby) {
           e.preventDefault();
           onSelectRef.current(lastNearby);
@@ -693,19 +840,24 @@ export function SayiKralligiWorld3D({
       }
       const len = Math.hypot(vx, vz);
       const isMoving = len > 0.08;
+      const isFlying = flyModeRef.current;
+      const isNoclip = noclipRef.current;
+      const limX = isFlying || isNoclip ? 60 : PLAY_LIMIT_X;
+      const limZ = isFlying || isNoclip ? 60 : PLAY_LIMIT_Z;
+
       if (isMoving) {
         const nx = vx / Math.max(1, len);
         const nz = vz / Math.max(1, len);
-        const speed = 7.4;
+        const speed = (isFlying ? 10.5 : 7.4) * speedMultRef.current;
         heroPosRef.current.x = THREE.MathUtils.clamp(
           heroPosRef.current.x + nx * speed * dt,
-          -PLAY_LIMIT_X,
-          PLAY_LIMIT_X
+          -limX,
+          limX
         );
         heroPosRef.current.z = THREE.MathUtils.clamp(
           heroPosRef.current.z + nz * speed * dt,
-          -PLAY_LIMIT_Z,
-          PLAY_LIMIT_Z
+          -limZ,
+          limZ
         );
         const targetYaw = Math.atan2(nx, nz);
         let diff = targetYaw - heroFacingYaw;
@@ -720,8 +872,88 @@ export function SayiKralligiWorld3D({
         }
       }
 
-      heroRig.group.position.set(heroPosRef.current.x, 0, heroPosRef.current.z);
+      if (isFlying) {
+        let vyDir = activeFlyVertRef.current;
+        if (!pausedRef.current && !talkingRef.current) {
+          if (keys.has(' ') || keys.has('e')) vyDir += 1;
+          if (keys.has('q') || keys.has('c')) vyDir -= 1;
+        }
+        if (vyDir !== 0) {
+          heroPosRef.current.y = THREE.MathUtils.clamp(
+            heroPosRef.current.y + Math.sign(vyDir) * 10 * Math.max(1, speedMultRef.current * 0.6) * dt,
+            0,
+            40
+          );
+        }
+      } else if (heroPosRef.current.y > 0) {
+        heroPosRef.current.y = Math.max(0, heroPosRef.current.y - 16 * dt);
+      }
+
+      heroRig.group.position.set(heroPosRef.current.x, heroPosRef.current.y, heroPosRef.current.z);
       heroRig.group.rotation.y = heroFacingYaw;
+
+      // Sync own pose to online room (throttled in useOnlineRoom)
+      onPoseSyncRef.current?.(
+        heroPosRef.current.x,
+        heroPosRef.current.y,
+        heroPosRef.current.z,
+        heroFacingYaw,
+        worldRef.current.id
+      );
+
+      // Update & animate remote online players in the SAME world
+      const sameWorldRemotes = remotePlayersRef.current.filter(
+        (rp) => rp.worldId === worldRef.current.id
+      );
+      const aliveIds = new Set<string>();
+      for (const rp of sameWorldRemotes) {
+        aliveIds.add(rp.uid);
+        const lookKey = `${rp.gender}|${rp.hairStyle}|${rp.hairColor}|${rp.outfitColor}`;
+        let entry = remoteRigs.get(rp.uid);
+        if (!entry || entry.lookKey !== lookKey) {
+          if (entry) {
+            remoteGroup.remove(entry.rig.group);
+            disposeObject(entry.rig.group);
+          }
+          const fakeHero: RpgHeroSave = {
+            ...createDefaultHero(),
+            name: rp.displayName,
+            gender: rp.gender,
+            hairStyle: rp.hairStyle,
+            hairColor: rp.hairColor,
+            outfitColor: rp.outfitColor,
+          };
+          const rig = buildHero3D(fakeHero);
+          remoteGroup.add(rig.group);
+          entry = { rig, lookKey, pos: new THREE.Vector3(rp.x, 0, rp.z), yaw: rp.yaw };
+          remoteRigs.set(rp.uid, entry);
+        }
+        const prevX = entry.pos.x;
+        const prevZ = entry.pos.z;
+        entry.pos.x = THREE.MathUtils.damp(entry.pos.x, rp.x, 6, dt);
+        entry.pos.z = THREE.MathUtils.damp(entry.pos.z, rp.z, 6, dt);
+        entry.yaw = THREE.MathUtils.damp(entry.yaw, rp.yaw, 8, dt);
+        entry.rig.group.position.set(entry.pos.x, 0, entry.pos.z);
+        entry.rig.group.rotation.y = entry.yaw;
+        const rMoving = Math.hypot(entry.pos.x - prevX, entry.pos.z - prevZ) > 0.008;
+        if (rMoving) {
+          const swing = Math.sin(elapsed * 12);
+          entry.rig.leftLeg.rotation.x = swing * 0.5;
+          entry.rig.rightLeg.rotation.x = -swing * 0.5;
+          entry.rig.bodyGroup.position.y = Math.abs(Math.cos(elapsed * 12)) * 0.12;
+        } else {
+          entry.rig.leftLeg.rotation.x = THREE.MathUtils.damp(entry.rig.leftLeg.rotation.x, 0, 10, dt);
+          entry.rig.rightLeg.rotation.x = THREE.MathUtils.damp(entry.rig.rightLeg.rotation.x, 0, 10, dt);
+          entry.rig.bodyGroup.position.y = Math.sin(elapsed * 2.6) * 0.04;
+        }
+      }
+      for (const [id, entry] of remoteRigs.entries()) {
+        if (!aliveIds.has(id)) {
+          remoteGroup.remove(entry.rig.group);
+          disposeObject(entry.rig.group);
+          remoteRigs.delete(id);
+        }
+      }
 
       // Update mini-map hero dot via GPU-composited transform (zero layout reflow!)
       if (miniHeroRef.current) {
@@ -811,6 +1043,56 @@ export function SayiKralligiWorld3D({
         if (c.group.position.x > 34) c.group.position.x = -34;
       }
 
+      // 5b. Roaming cute critters (bunnies hop, cats & puppies trot + wag tails)
+      for (const cr of critters) {
+        if (cr.wait > 0) {
+          cr.wait -= dt;
+          cr.rig.body.position.y = Math.max(0, Math.sin(elapsed * 2.6 + cr.phase) * 0.03);
+          if (cr.rig.tail) {
+            cr.rig.tail.rotation.y = Math.sin(elapsed * (cr.rig.kind === 'dog' ? 9 : 3.5) + cr.phase) * 0.45;
+          }
+          if (cr.wait <= 0) {
+            const ang = Math.random() * Math.PI * 2;
+            const dist = 1.6 + Math.random() * 3.4;
+            cr.targetX = THREE.MathUtils.clamp(cr.homeX + Math.cos(ang) * dist, -PLAY_LIMIT_X + 2, PLAY_LIMIT_X - 2);
+            cr.targetZ = THREE.MathUtils.clamp(cr.homeZ + Math.sin(ang) * dist, -PLAY_LIMIT_Z + 2, PLAY_LIMIT_Z - 2);
+          }
+        } else {
+          const dx = cr.targetX - cr.rig.group.position.x;
+          const dz = cr.targetZ - cr.rig.group.position.z;
+          const d = Math.hypot(dx, dz);
+          if (d < 0.22) {
+            cr.wait = 1.2 + Math.random() * 2.6;
+          } else {
+            const nx = dx / d;
+            const nz = dz / d;
+            cr.rig.group.position.x += nx * cr.speed * dt;
+            cr.rig.group.position.z += nz * cr.speed * dt;
+            cr.rig.group.rotation.y = Math.atan2(nx, nz);
+            if (cr.rig.kind === 'bunny') {
+              cr.rig.body.position.y = Math.abs(Math.sin(elapsed * 9.5 + cr.phase)) * 0.34;
+            } else {
+              cr.rig.body.position.y = Math.abs(Math.sin(elapsed * 8.5 + cr.phase)) * 0.1;
+            }
+            if (cr.rig.tail) {
+              cr.rig.tail.rotation.y = Math.sin(elapsed * (cr.rig.kind === 'dog' ? 14 : 6) + cr.phase) * 0.55;
+            }
+          }
+        }
+      }
+
+      // 5c. Fluttering butterflies
+      for (const b of butterflies) {
+        const a = elapsed * b.speed + b.phase;
+        const bx = b.centerX + Math.cos(a) * b.radius;
+        const bz = b.centerZ + Math.sin(a * 1.4) * b.radius * 0.8;
+        b.rig.group.position.set(bx, b.height + Math.sin(elapsed * 3.1 + b.phase) * 0.35, bz);
+        b.rig.group.rotation.y = -a + Math.PI / 2;
+        const flap = Math.sin(elapsed * 18 + b.phase) * 0.65;
+        b.rig.leftWing.rotation.y = flap;
+        b.rig.rightWing.rotation.y = -flap;
+      }
+
       // 6. Camera follow (smoothly zooms in on Bilge Dede during dialogue!)
       if (talkingRef.current) {
         _targetCamPos.set(ELDER_POS.x + 5.6, 3.6, ELDER_POS.z + 5.8);
@@ -818,10 +1100,10 @@ export function SayiKralligiWorld3D({
       } else {
         _targetCamPos.set(
           heroPosRef.current.x * 0.72 + 1.2,
-          12.2,
+          12.2 + heroPosRef.current.y * 0.85,
           heroPosRef.current.z * 0.65 + 16.5
         );
-        _targetLook.set(heroPosRef.current.x * 0.85, 1.1, heroPosRef.current.z * 0.78);
+        _targetLook.set(heroPosRef.current.x * 0.85, 1.1 + heroPosRef.current.y * 0.7, heroPosRef.current.z * 0.78);
       }
       camera.position.x = THREE.MathUtils.damp(camera.position.x, _targetCamPos.x, 4.5, dt);
       camera.position.y = THREE.MathUtils.damp(camera.position.y, _targetCamPos.y, 4.5, dt);
@@ -863,6 +1145,20 @@ export function SayiKralligiWorld3D({
       projectLabel('portal', PORTAL_POS.x, 4.65, PORTAL_POS.z, viewportW, viewportH);
       for (const e of enemiesRef.current) {
         projectLabel(e.id, e.x, e.isBoss ? 4.2 : 2.35, e.z, viewportW, viewportH);
+      }
+      for (const [id, entry] of remoteRigs.entries()) {
+        const el = remoteLabelRefs.current.get(id);
+        if (!el) continue;
+        _projVec.set(entry.pos.x, 2.75, entry.pos.z);
+        _projVec.project(camera);
+        if (_projVec.z > 1 || _projVec.z < -1) {
+          el.style.opacity = '0';
+          continue;
+        }
+        const sx = (_projVec.x * 0.5 + 0.5) * viewportW;
+        const sy = (-_projVec.y * 0.5 + 0.5) * viewportH;
+        el.style.opacity = '1';
+        el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
       }
 
       if (isSoftwareGl) afterDraw(tick);
@@ -979,6 +1275,28 @@ export function SayiKralligiWorld3D({
             {e.name}
           </button>
         ))}
+
+        {remotePlayers
+          .filter((rp) => rp.worldId === world.id)
+          .map((rp) => (
+            <div
+              key={rp.uid}
+              ref={(el) => {
+                remoteLabelRefs.current.set(rp.uid, el);
+              }}
+              className="pointer-events-none absolute top-0 left-0 flex flex-col items-center gap-0.5 whitespace-nowrap"
+              style={{ opacity: 0 }}
+            >
+              {rp.emote && (
+                <span className="px-2.5 py-0.5 rounded-full bg-amber-300 border border-amber-500 text-slate-900 text-[11px] font-extrabold shadow">
+                  {rp.emote}
+                </span>
+              )}
+              <span className="px-2 py-0.5 rounded-md bg-indigo-700/95 text-white text-[11px] font-bold shadow">
+                {rp.displayName}
+              </span>
+            </div>
+          ))}
       </div>
 
       {/* Compact Real-Time Mini-Map (Top-Left below header) */}

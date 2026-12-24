@@ -1,0 +1,2027 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import * as THREE from 'three';
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowUp,
+  Car,
+  Coins,
+  Crown,
+  DoorOpen,
+  Feather,
+  Flame,
+  Hammer,
+  MapPin,
+  Moon,
+  Move,
+  RotateCcw,
+  ScrollText,
+  Shirt,
+  Sun,
+  Sunrise,
+  Trash2,
+  Trophy,
+  User as UserIcon,
+  Wifi,
+  Zap,
+} from 'lucide-react';
+import { FpsCounter } from '../common/FpsCounter';
+import {
+  buildButterfly3D,
+  buildCloud3D,
+  buildCritter3D,
+  buildHero3D,
+  createGroundTexture,
+  setFastMaterialsMode,
+  type CritterKind,
+} from '../rpg/world3d/builders';
+import { createDefaultHero, loadRpgHero } from '../../utils/rpgStorage';
+import {
+  playBlockBreakSound,
+  playBlockPlaceSound,
+  playCarStartSound,
+  playCoinSound,
+  playCorrectSound,
+  playEquipSound,
+  playJumpSound,
+  playLevelUpSound,
+  playTapSound,
+  playTeleportSound,
+  playWhooshSound,
+} from '../../utils/sound';
+import { useOnlineRoom, type OnlinePlayerState } from '../../hooks/useOnlineRoom';
+import { useSerbestState } from '../../hooks/useSerbestState';
+import { OnlineRoomModal } from '../online/OnlineRoomModal';
+import { RoomChatPanel } from '../online/RoomChatPanel';
+import {
+  CAR_CATALOG,
+  OUTFIT_CATALOG,
+  getDistrictDef,
+} from '../../data/serbestCatalog';
+import {
+  AccountModal,
+  AdminModal,
+  DistrictsModal,
+  GarageModal,
+  QuizArenaModal,
+  QuestsModal,
+  WardrobeModal,
+  type BuildingKind,
+} from './SerbestModals';
+import { BuildingInterior3D } from './BuildingInterior3D';
+import type { GameSettings } from '../../types/game';
+import type { RpgHeroSave } from '../../types/rpg';
+
+interface SerbestDunyaGameProps {
+  settings: GameSettings;
+  onBackToLauncher: () => void;
+}
+
+type ToolMode = 'walk' | 'place' | 'remove';
+type TimeMode = 'day' | 'sunset' | 'night' | 'auto';
+
+interface PlacedBlock {
+  x: number;
+  y: number;
+  z: number;
+  color: string;
+}
+
+interface BuildingSpec {
+  id: string;
+  kind: BuildingKind;
+  label: string;
+  x: number;
+  z: number;
+  w: number;
+  h: number;
+  d: number;
+  wallColor: string;
+  roofColor: string;
+  doorZ: number;
+}
+
+interface NearbyPrompt {
+  kind: 'building' | 'monster';
+  label: string;
+  buildingKind?: BuildingKind;
+  monsterName?: string;
+  monsterColor?: string;
+}
+
+const BLOCK_PALETTE = [
+  { id: 'grass', label: 'Çimen', hex: '#4ade80' },
+  { id: 'dirt', label: 'Toprak', hex: '#b45309' },
+  { id: 'stone', label: 'Taş', hex: '#94a3b8' },
+  { id: 'wood', label: 'Ahşap', hex: '#d97706' },
+  { id: 'brick', label: 'Tuğla', hex: '#ef4444' },
+  { id: 'crystal', label: 'Kristal', hex: '#38bdf8' },
+  { id: 'gold', label: 'Altın', hex: '#facc15' },
+  { id: 'pink', label: 'Pembe', hex: '#ec4899' },
+];
+
+const BLOCK_STORAGE_KEY = 'serbest_dunya_blocks_v1';
+const ISLAND_RADIUS = 30;
+
+function loadBlocks(): PlacedBlock[] {
+  try {
+    const raw = localStorage.getItem(BLOCK_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed.slice(0, 400);
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return [
+    { x: 6, y: 0, z: 12, color: '#ef4444' },
+    { x: 7, y: 0, z: 12, color: '#facc15' },
+    { x: 8, y: 0, z: 12, color: '#4ade80' },
+    { x: 7, y: 1, z: 12, color: '#38bdf8' },
+  ];
+}
+
+function saveBlocks(blocks: PlacedBlock[]): void {
+  try {
+    localStorage.setItem(BLOCK_STORAGE_KEY, JSON.stringify(blocks));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+function disposeObject(obj: THREE.Object3D): void {
+  obj.traverse((child) => {
+    if (child instanceof THREE.Mesh) {
+      child.geometry.dispose();
+      if (Array.isArray(child.material)) child.material.forEach((m) => m.dispose());
+      else child.material.dispose();
+    }
+  });
+}
+
+function blockKey(x: number, y: number, z: number): string {
+  return `${x},${y},${z}`;
+}
+
+function buildEnterableHouseMesh(
+  w: number,
+  h: number,
+  d: number,
+  wallHex: string,
+  roofHex: string,
+  windowMats: THREE.MeshBasicMaterial[]
+): THREE.Group {
+  const g = new THREE.Group();
+  const wallMat = new THREE.MeshLambertMaterial({ color: wallHex });
+  const roofMat = new THREE.MeshLambertMaterial({ color: roofHex });
+  const doorMat = new THREE.MeshLambertMaterial({ color: '#78350f' });
+  const winMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
+  windowMats.push(winMat);
+
+  const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
+  body.position.y = h / 2;
+  g.add(body);
+
+  const roof = new THREE.Mesh(
+    new THREE.ConeGeometry(Math.max(w, d) * 0.78, h * 0.62, 4),
+    roofMat
+  );
+  roof.rotation.y = Math.PI / 4;
+  roof.position.y = h + h * 0.3;
+  g.add(roof);
+
+  // Door
+  const door = new THREE.Mesh(new THREE.BoxGeometry(1.15, 2.0, 0.14), doorMat);
+  door.position.set(0, 1.0, d / 2 + 0.05);
+  g.add(door);
+
+  // Glowing door threshold ring
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.95, 1.32, 20),
+    new THREE.MeshBasicMaterial({ color: '#38bdf8', side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.set(0, 0.09, d / 2 + 1.55);
+  g.add(ring);
+
+  // Windows
+  const winL = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.95, 0.12), winMat);
+  winL.position.set(-w * 0.3, h * 0.58, d / 2 + 0.05);
+  g.add(winL);
+  const winR = winL.clone();
+  winR.position.x = w * 0.3;
+  g.add(winR);
+
+  return g;
+}
+
+function buildCar3D(colorHex: string, accentHex: string, isHover?: boolean, isPolice?: boolean): {
+  group: THREE.Group;
+  headlightMat: THREE.MeshBasicMaterial;
+  sirenRed?: THREE.MeshBasicMaterial;
+  sirenBlue?: THREE.MeshBasicMaterial;
+} {
+  const g = new THREE.Group();
+  const bodyMat = new THREE.MeshLambertMaterial({ color: colorHex });
+  const accentMat = new THREE.MeshLambertMaterial({ color: accentHex });
+  const glassMat = new THREE.MeshLambertMaterial({ color: '#bae6fd' });
+  const wheelMat = new THREE.MeshLambertMaterial({ color: '#1e293b' });
+  const headlightMat = new THREE.MeshBasicMaterial({ color: '#fef9c3' });
+
+  const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.72, 3.8), bodyMat);
+  chassis.position.y = isHover ? 0.9 : 0.65;
+  g.add(chassis);
+
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.65, 1.9), accentMat);
+  cabin.position.set(0, (isHover ? 0.9 : 0.65) + 0.62, -0.2);
+  g.add(cabin);
+
+  const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.45, 0.12), glassMat);
+  windshield.position.set(0, (isHover ? 0.9 : 0.65) + 0.6, 0.76);
+  g.add(windshield);
+
+  // Headlights
+  const hlL = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.2, 0.1), headlightMat);
+  hlL.position.set(-0.66, isHover ? 0.92 : 0.68, 1.92);
+  g.add(hlL);
+  const hlR = hlL.clone();
+  hlR.position.x = 0.66;
+  g.add(hlR);
+
+  if (!isHover) {
+    const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.3, 10);
+    const wheelCoords: [number, number][] = [
+      [-1.12, 1.15],
+      [1.12, 1.15],
+      [-1.12, -1.15],
+      [1.12, -1.15],
+    ];
+    for (const [wx, wz] of wheelCoords) {
+      const w = new THREE.Mesh(wheelGeo, wheelMat);
+      w.rotation.z = Math.PI / 2;
+      w.position.set(wx, 0.42, wz);
+      g.add(w);
+    }
+  } else {
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(1.3, 0.1, 6, 16),
+      new THREE.MeshBasicMaterial({ color: '#38bdf8' })
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.35;
+    g.add(ring);
+  }
+
+  let sirenRed: THREE.MeshBasicMaterial | undefined;
+  let sirenBlue: THREE.MeshBasicMaterial | undefined;
+  if (isPolice) {
+    sirenRed = new THREE.MeshBasicMaterial({ color: '#ef4444' });
+    sirenBlue = new THREE.MeshBasicMaterial({ color: '#3b82f6' });
+    const barL = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.18, 0.3), sirenRed);
+    barL.position.set(-0.3, 1.68, -0.2);
+    g.add(barL);
+    const barR = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.18, 0.3), sirenBlue);
+    barR.position.set(0.3, 1.68, -0.2);
+    g.add(barR);
+  }
+
+  return { group: g, headlightMat, sirenRed, sirenBlue };
+}
+
+export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGameProps) {
+  const mountRef = useRef<HTMLDivElement>(null);
+  const [tool, setTool] = useState<ToolMode>('walk');
+  const [selectedColor, setSelectedColor] = useState<string>(BLOCK_PALETTE[0].hex);
+  const [timeMode, setTimeMode] = useState<TimeMode>('day');
+  const [fastMode, setFastMode] = useState(true);
+  const [inCar, setInCar] = useState(false);
+  const [flyMode, setFlyMode] = useState(false);
+  const [speedMult, setSpeedMult] = useState<1 | 2 | 4 | 8>(1);
+  const [noclip, setNoclip] = useState(false);
+  const [blockCount, setBlockCount] = useState<number>(() => loadBlocks().length);
+  const [toast, setToast] = useState<string | null>(null);
+  const [nearby, setNearby] = useState<NearbyPrompt | null>(null);
+  const [webglError, setWebglError] = useState(false);
+
+  // Active modals
+  const [activeModal, setActiveModal] = useState<
+    null | 'online' | 'account' | 'wardrobe' | 'quests' | 'garage' | 'districts' | 'admin'
+  >(null);
+  const [interiorBuilding, setInteriorBuilding] = useState<BuildingKind | null>(null);
+  const [quizState, setQuizState] = useState<
+    null | { mode: 'solo' | 'monster'; monsterName?: string; monsterColor?: string }
+  >(null);
+
+  const [heroSnap] = useState<RpgHeroSave>(() => loadRpgHero());
+
+  // Online room hook (also gives us live Firebase authUser!)
+  const online = useOnlineRoom('serbest_dunya', {
+    displayName: heroSnap.name || 'Oyuncu',
+    gender: heroSnap.gender,
+    hairStyle: heroSnap.hairStyle,
+    hairColor: heroSnap.hairColor,
+    outfitColor: heroSnap.outfitColor,
+    worldId: 1,
+  });
+
+  // Cross-device account, 300-outfit wardrobe, private house, EPS/PSM, quests, cars, districts, admin!
+  const serbest = useSerbestState(online.user);
+
+  const activeOutfit = useMemo(
+    () => OUTFIT_CATALOG.find((o) => o.id === serbest.data.selectedOutfitId) ?? OUTFIT_CATALOG[0],
+    [serbest.data.selectedOutfitId]
+  );
+  const activeCar = useMemo(
+    () => CAR_CATALOG.find((c) => c.id === serbest.data.selectedCarId) ?? CAR_CATALOG[0],
+    [serbest.data.selectedCarId]
+  );
+
+  // Keep online room avatar name & outfit color synced with selected outfit & username!
+  const effectiveAvatar = useMemo(
+    () => ({
+      displayName: serbest.data.username || heroSnap.name || 'Oyuncu',
+      gender: heroSnap.gender,
+      hairStyle: heroSnap.hairStyle,
+      hairColor: heroSnap.hairColor,
+      outfitColor: activeOutfit.primaryColor,
+      worldId: Math.min(100, serbest.data.unlockedDistrict),
+    }),
+    [activeOutfit.primaryColor, heroSnap.gender, heroSnap.hairColor, heroSnap.hairStyle, heroSnap.name, serbest.data.unlockedDistrict, serbest.data.username]
+  );
+
+  // Sync ref values for Three.js loop
+  const toolRef = useRef<ToolMode>(tool);
+  const colorRef = useRef<string>(selectedColor);
+  const timeModeRef = useRef<TimeMode>(timeMode);
+  const inCarRef = useRef<boolean>(inCar);
+  const flyModeRef = useRef<boolean>(flyMode);
+  const speedMultRef = useRef<1 | 2 | 4 | 8>(speedMult);
+  const noclipRef = useRef<boolean>(noclip);
+  const isAdminRef = useRef<boolean>(false);
+  const flyVertBtnRef = useRef<number>(0);
+  const carSpeedRef = useRef<number>(activeCar.speed);
+  const joyVecRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const jumpQueuedRef = useRef(false);
+  const sprintRef = useRef(false);
+  const blocksRef = useRef<PlacedBlock[]>(loadBlocks());
+  const rebuildBlocksRef = useRef<(() => void) | null>(null);
+  const teleportRef = useRef<((x: number, z: number, y?: number) => void) | null>(null);
+  const spawnBurstRef = useRef<((x: number, y: number, z: number, color: string, count?: number) => void) | null>(null);
+  const remotePlayersRef = useRef<OnlinePlayerState[]>(online.otherPlayers);
+  const roomCodeRef = useRef<string | null>(online.roomCode);
+  const onlineSyncRef = useRef(online.syncPose);
+  const onlinePlaceBlockRef = useRef(online.placeRemoteBlock);
+  const onlineRemoveBlockRef = useRef(online.removeRemoteBlock);
+  const labelRefs = useRef<Map<string, HTMLDivElement | null>>(new Map());
+  const effectiveAvatarRef = useRef(effectiveAvatar);
+  const pausedRef = useRef(false);
+  const soundEnabledRef = useRef(settings.soundEnabled);
+
+  toolRef.current = tool;
+  colorRef.current = selectedColor;
+  timeModeRef.current = timeMode;
+  inCarRef.current = inCar;
+  flyModeRef.current = flyMode;
+  speedMultRef.current = speedMult;
+  noclipRef.current = noclip;
+  isAdminRef.current = serbest.isAdmin;
+  carSpeedRef.current = activeCar.speed;
+  remotePlayersRef.current = online.otherPlayers;
+  roomCodeRef.current = online.roomCode;
+  onlineSyncRef.current = online.syncPose;
+  onlinePlaceBlockRef.current = online.placeRemoteBlock;
+  onlineRemoveBlockRef.current = online.removeRemoteBlock;
+  effectiveAvatarRef.current = effectiveAvatar;
+  pausedRef.current = Boolean(activeModal || interiorBuilding || quizState);
+  soundEnabledRef.current = settings.soundEnabled;
+
+  const flashToast = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2600);
+  };
+
+  // Mirror shared Firestore blocks when in an online room
+  useEffect(() => {
+    if (!online.roomCode) {
+      blocksRef.current = loadBlocks();
+      setBlockCount(blocksRef.current.length);
+      rebuildBlocksRef.current?.();
+      return;
+    }
+    blocksRef.current = online.remoteBlocks.map((b) => ({
+      x: b.x,
+      y: b.y,
+      z: b.z,
+      color: b.color,
+    }));
+    setBlockCount(blocksRef.current.length);
+    rebuildBlocksRef.current?.();
+  }, [online.remoteBlocks, online.roomCode]);
+
+  // Ready quest badge count
+  const readyQuestCount = useMemo(() => {
+    return Object.entries(serbest.data.questProgress).filter(
+      ([id, prog]) => !serbest.data.claimedQuests.includes(id) && prog >= 1
+    ).length;
+  }, [serbest.data.claimedQuests, serbest.data.questProgress]);
+
+  // Joystick pointer state
+  const joyPadRef = useRef<HTMLDivElement>(null);
+  const joyKnobRef = useRef<HTMLDivElement>(null);
+  const activeTouchId = useRef<number | null>(null);
+
+  const updateJoystick = (clientX: number, clientY: number) => {
+    const pad = joyPadRef.current;
+    const knob = joyKnobRef.current;
+    if (!pad || !knob) return;
+    const rect = pad.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const maxR = rect.width * 0.36;
+    let dx = clientX - cx;
+    let dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maxR) {
+      dx = (dx / dist) * maxR;
+      dy = (dy / dist) * maxR;
+    }
+    knob.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+    joyVecRef.current.x = dx / maxR;
+    joyVecRef.current.y = dy / maxR;
+  };
+
+  const resetJoystick = () => {
+    activeTouchId.current = null;
+    joyVecRef.current.x = 0;
+    joyVecRef.current.y = 0;
+    if (joyKnobRef.current) joyKnobRef.current.style.transform = 'translate3d(0px, 0px, 0)';
+  };
+
+  const handleClearBlocks = () => {
+    playBlockBreakSound(settings.soundEnabled);
+    if (online.roomCode) {
+      const toRemove = [...blocksRef.current];
+      for (const b of toRemove) void online.removeRemoteBlock(b.x, b.y, b.z);
+      return;
+    }
+    blocksRef.current = [];
+    saveBlocks([]);
+    setBlockCount(0);
+    rebuildBlocksRef.current?.();
+  };
+
+  const handleToggleCar = () => {
+    setInCar((prev) => {
+      const next = !prev;
+      if (next) {
+        playCarStartSound(settings.soundEnabled);
+        serbest.trackQuest('q_car', 1);
+        flashToast(`${activeCar.name} ile sürüş başladı! (Space = Zıpla/Turbo)`);
+      } else {
+        playTapSound(settings.soundEnabled);
+        flashToast('Arabadan indin.');
+      }
+      return next;
+    });
+  };
+
+  // Building definitions (all 6 core buildings in Village + Sea Beach!)
+  const buildings = useMemo<BuildingSpec[]>(
+    () => [
+      { id: 'home', kind: 'ev', label: serbest.data.houseName || 'Benim Evim', x: -11, z: -7, w: 6, h: 4.2, d: 5.2, wallColor: serbest.data.houseWallColor, roofColor: serbest.data.houseRoofColor, doorZ: -7 + 2.6 + 1.55 },
+      { id: 'school', kind: 'okul', label: 'Soru Arenası', x: 11, z: -7, w: 7.4, h: 4.6, d: 5.6, wallColor: '#dbeafe', roofColor: '#2563eb', doorZ: -7 + 2.8 + 1.55 },
+      { id: 'hall', kind: 'belediye', label: 'Görev Evi', x: 0, z: -16, w: 7.8, h: 5.0, d: 5.4, wallColor: '#fef3c7', roofColor: '#d97706', doorZ: -16 + 2.7 + 1.55 },
+      { id: 'garage', kind: 'galeri', label: 'Araba Galerisi', x: 15, z: 7, w: 6.4, h: 3.8, d: 5.0, wallColor: '#fee2e2', roofColor: '#dc2626', doorZ: 7 + 2.5 + 1.55 },
+      { id: 'boutique', kind: 'moda', label: 'Moda Evi (300)', x: -15, z: 7, w: 6.0, h: 4.0, d: 5.0, wallColor: '#fce7f3', roofColor: '#db2777', doorZ: 7 + 2.5 + 1.55 },
+      { id: 'admin', kind: 'yonetici', label: 'Kurucu Kulesi (Ywf067)', x: -19, z: -16, w: 5.2, h: 6.2, d: 5.2, wallColor: '#ede9fe', roofColor: '#7c3aed', doorZ: -16 + 2.6 + 1.55 },
+    ],
+    [serbest.data.houseName, serbest.data.houseRoofColor, serbest.data.houseWallColor]
+  );
+
+  // Main Three.js Open World Effect (rebuilds cleanly when appearance/districts/house/car/quality change)
+  useEffect(() => {
+    const container = mountRef.current;
+    if (!container) return;
+
+    const isFast = fastMode;
+    setFastMaterialsMode(isFast);
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: !isFast,
+        powerPreference: 'high-performance',
+        stencil: false,
+      });
+    } catch {
+      setWebglError(true);
+      return;
+    }
+
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.setPixelRatio(isFast ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.shadowMap.enabled = false;
+
+    let viewportW = container.clientWidth || window.innerWidth;
+    let viewportH = Math.max(1, container.clientHeight || window.innerHeight);
+    renderer.setSize(viewportW, viewportH);
+    container.innerHTML = '';
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#7dd3fc');
+    scene.fog = new THREE.FogExp2('#bae6fd', 0.0068);
+
+    const camera = new THREE.PerspectiveCamera(48, viewportW / viewportH, 0.2, 260);
+    camera.position.set(0, 12.5, 22);
+
+    const hemi = new THREE.HemisphereLight('#e0f2fe', '#4ade80', 1.15);
+    scene.add(hemi);
+    const sunLight = new THREE.DirectionalLight('#fff7ed', 1.35);
+    sunLight.position.set(22, 34, 18);
+    scene.add(sunLight);
+
+    // Sky Sun & Moon orbs + twinkling night stars
+    const sunOrb = new THREE.Mesh(
+      new THREE.SphereGeometry(3.2, 14, 12),
+      new THREE.MeshBasicMaterial({ color: '#fde047' })
+    );
+    sunOrb.position.set(36, 38, -55);
+    scene.add(sunOrb);
+
+    const moonOrb = new THREE.Mesh(
+      new THREE.SphereGeometry(2.4, 14, 12),
+      new THREE.MeshBasicMaterial({ color: '#e2e8f0' })
+    );
+    moonOrb.position.set(-36, -30, -55);
+    scene.add(moonOrb);
+
+    const starPositions = new Float32Array(120 * 3);
+    for (let i = 0; i < 120; i += 1) {
+      starPositions[i * 3] = (Math.random() - 0.5) * 220;
+      starPositions[i * 3 + 1] = 24 + Math.random() * 65;
+      starPositions[i * 3 + 2] = (Math.random() - 0.5) * 220;
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+    const starMat = new THREE.PointsMaterial({ color: '#ffffff', size: 0.9, transparent: true, opacity: 0 });
+    const stars = new THREE.Points(starGeo, starMat);
+    scene.add(stars);
+
+    // Surrounding Animated OCEAN (Deniz)!
+    const oceanGeo = new THREE.PlaneGeometry(420, 420, 22, 22);
+    const oceanMat = new THREE.MeshLambertMaterial({
+      color: '#0284c7',
+      emissive: '#0369a1',
+      emissiveIntensity: 0.25,
+      transparent: true,
+      opacity: 0.92,
+    });
+    const ocean = new THREE.Mesh(oceanGeo, oceanMat);
+    ocean.rotation.x = -Math.PI / 2;
+    ocean.position.y = -0.85;
+    scene.add(ocean);
+
+    // Sandy beach ring around main island
+    const beach = new THREE.Mesh(
+      new THREE.CylinderGeometry(ISLAND_RADIUS + 4.5, ISLAND_RADIUS + 7.5, 1.35, 36),
+      new THREE.MeshLambertMaterial({ color: '#fde68a' })
+    );
+    beach.position.y = -0.68;
+    scene.add(beach);
+
+    // Main meadow island
+    const groundTex = createGroundTexture('#4ade80', '#22c55e', 1);
+    const groundMat = new THREE.MeshLambertMaterial({ color: '#ffffff', map: groundTex });
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(ISLAND_RADIUS, 40), groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    scene.add(ground);
+
+    // Wooden Beach Pier + Bobbing Sailboat on the South Ocean!
+    const woodMat = new THREE.MeshLambertMaterial({ color: '#92400e' });
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.3, 12), woodMat);
+    pier.position.set(0, 0.12, ISLAND_RADIUS + 3);
+    scene.add(pier);
+
+    const boat = new THREE.Group();
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.85, 6.2), new THREE.MeshLambertMaterial({ color: '#b91c1c' }));
+    hull.position.y = 0.2;
+    boat.add(hull);
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 4.4, 6), woodMat);
+    mast.position.set(0, 2.5, 0);
+    boat.add(mast);
+    const sail = new THREE.Mesh(new THREE.ConeGeometry(2.0, 3.6, 3), new THREE.MeshLambertMaterial({ color: '#f8fafc' }));
+    sail.position.set(0.3, 2.7, 0.5);
+    sail.scale.set(0.15, 1, 1);
+    boat.add(sail);
+    boat.position.set(10, -0.5, ISLAND_RADIUS + 11);
+    scene.add(boat);
+
+    // Central Cross Roads + Streetlamps (glow at night!)
+    const roadMat = new THREE.MeshLambertMaterial({ color: '#475569' });
+    const roadEW = new THREE.Mesh(new THREE.BoxGeometry(ISLAND_RADIUS * 1.8, 0.06, 5.2), roadMat);
+    roadEW.position.set(0, 0.03, 1);
+    scene.add(roadEW);
+    const roadNS = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.06, ISLAND_RADIUS * 1.8), roadMat);
+    roadNS.position.set(0, 0.03, 1);
+    scene.add(roadNS);
+
+    const lampGlowMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
+    const poleMat = new THREE.MeshLambertMaterial({ color: '#1e293b' });
+    const lampCoords: [number, number][] = [
+      [-6, 4], [6, 4], [-6, -2], [6, -2], [-18, 4], [18, 4], [3.5, 16], [-3.5, 16],
+    ];
+    for (const [lx, lz] of lampCoords) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 3.6, 6), poleMat);
+      pole.position.set(lx, 1.8, lz);
+      scene.add(pole);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 8), lampGlowMat);
+      bulb.position.set(lx, 3.7, lz);
+      scene.add(bulb);
+    }
+
+    // Track glowing building window materials so they dim softly during daytime & blaze bright at night
+    const windowMats: THREE.MeshBasicMaterial[] = [];
+
+    // Build ALL 6 Enterable Core Buildings
+    for (const b of buildings) {
+      const mesh = buildEnterableHouseMesh(b.w, b.h, b.d, b.wallColor, b.roofColor, windowMats);
+      mesh.position.set(b.x, 0, b.z);
+      scene.add(mesh);
+    }
+
+    // Build Unlocked Procedural City Districts (Infinite Expansion!)
+    const monsterRigs: {
+      group: THREE.Group;
+      homeX: number;
+      homeZ: number;
+      name: string;
+      color: string;
+      phase: number;
+    }[] = [];
+
+    const maxVisible = Math.min(serbest.data.unlockedDistrict, 12);
+    for (let idx = 1; idx <= maxVisible; idx += 1) {
+      const dist = getDistrictDef(idx);
+      if (idx >= 2) {
+        const pad = new THREE.Mesh(
+          new THREE.CylinderGeometry(16, 18.5, 1.35, 24),
+          new THREE.MeshLambertMaterial({ color: dist.groundHex })
+        );
+        pad.position.set(dist.centerX, -0.65, dist.centerZ);
+        scene.add(pad);
+
+        // Connecting road bridge from main island!
+        const dx = dist.centerX;
+        const dz = dist.centerZ;
+        const len = Math.hypot(dx, dz);
+        const bridge = new THREE.Mesh(
+          new THREE.BoxGeometry(4.4, 0.25, len),
+          roadMat
+        );
+        bridge.position.set(dx / 2, 0.08, dz / 2);
+        bridge.rotation.y = Math.atan2(dx, dz);
+        scene.add(bridge);
+
+        // Extra city houses in each unlocked district!
+        const h1 = buildEnterableHouseMesh(4.6, 3.6, 4.4, '#f8fafc', dist.themeColor, windowMats);
+        h1.position.set(dist.centerX - 6, 0, dist.centerZ - 4);
+        scene.add(h1);
+        const h2 = buildEnterableHouseMesh(4.2, 4.8, 4.2, '#e2e8f0', dist.accentHex, windowMats);
+        h2.position.set(dist.centerX + 6, 0, dist.centerZ - 5);
+        scene.add(h2);
+      }
+
+      // Roaming Math Monster in each unlocked district!
+      const mg = new THREE.Group();
+      const body = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(0.95, 0),
+        new THREE.MeshLambertMaterial({ color: dist.monsterColor })
+      );
+      body.position.y = 1.05;
+      mg.add(body);
+      const eyeMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
+      const pupilMat = new THREE.MeshBasicMaterial({ color: '#0f172a' });
+      const eL = new THREE.Mesh(new THREE.SphereGeometry(0.18, 6, 6), eyeMat);
+      eL.position.set(-0.32, 1.25, 0.78);
+      mg.add(eL);
+      const eR = eL.clone();
+      eR.position.x = 0.32;
+      mg.add(eR);
+      const pL = new THREE.Mesh(new THREE.SphereGeometry(0.09, 6, 6), pupilMat);
+      pL.position.set(-0.32, 1.25, 0.92);
+      mg.add(pL);
+      const pR = pL.clone();
+      pR.position.x = 0.32;
+      mg.add(pR);
+
+      const mx = idx === 1 ? 8.5 : dist.centerX;
+      const mz = idx === 1 ? 15.5 : dist.centerZ + 4;
+      mg.position.set(mx, 0, mz);
+      scene.add(mg);
+      monsterRigs.push({
+        group: mg,
+        homeX: mx,
+        homeZ: mz,
+        name: dist.monsterName,
+        color: dist.monsterColor,
+        phase: idx * 1.1,
+      });
+    }
+
+    // Perimeter trees
+    const trunkMat = new THREE.MeshLambertMaterial({ color: '#78350f' });
+    const leafMat1 = new THREE.MeshLambertMaterial({ color: '#16a34a' });
+    const leafMat2 = new THREE.MeshLambertMaterial({ color: '#22c55e' });
+    for (let i = 0; i < 16; i += 1) {
+      const a = (i / 16) * Math.PI * 2 + 0.2;
+      if (Math.abs(Math.cos(a)) < 0.22 && Math.sin(a) > 0.7) continue; // keep pier clear
+      const r = 24.5 + (i % 2) * 2.5;
+      const t = new THREE.Group();
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.32, 1.4, 6), trunkMat);
+      trunk.position.y = 0.7;
+      t.add(trunk);
+      const c1 = new THREE.Mesh(new THREE.ConeGeometry(1.3, 2.2, 6), i % 2 === 0 ? leafMat1 : leafMat2);
+      c1.position.y = 2.2;
+      t.add(c1);
+      t.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+      scene.add(t);
+    }
+
+    // Clouds
+    const clouds: { group: THREE.Group; speed: number }[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      const c = buildCloud3D();
+      c.position.set(-28 + i * 16, 17 + (i % 2) * 3, -18 - (i % 3) * 10);
+      scene.add(c);
+      clouds.push({ group: c, speed: 0.6 + (i % 3) * 0.25 });
+    }
+
+    // Cute roaming bunnies, cats & dogs
+    const critterSpecs: { kind: CritterKind; hex: string; x: number; z: number }[] = [
+      { kind: 'bunny', hex: '#f8fafc', x: -3, z: 12 },
+      { kind: 'bunny', hex: '#fde68a', x: 5, z: -2 },
+      { kind: 'cat', hex: '#fb923c', x: -7, z: 3 },
+      { kind: 'dog', hex: '#d97706', x: 3.5, z: 9.5 },
+    ];
+    const critters = critterSpecs.map((sp, i) => {
+      const rig = buildCritter3D(sp.kind, sp.hex);
+      rig.group.position.set(sp.x, 0, sp.z);
+      scene.add(rig.group);
+      return {
+        rig,
+        homeX: sp.x,
+        homeZ: sp.z,
+        targetX: sp.x,
+        targetZ: sp.z,
+        speed: sp.kind === 'bunny' ? 2.2 : 1.8,
+        wait: 0.6 + i * 0.5,
+        phase: i * 1.3,
+      };
+    });
+
+    // Butterflies
+    const butterflies = ['#f472b6', '#fde047', '#38bdf8', '#c084fc'].map((col, i) => {
+      const rig = buildButterfly3D(col);
+      scene.add(rig.group);
+      return {
+        rig,
+        cx: Math.sin(i * 2.1) * 10,
+        cz: Math.cos(i * 1.7) * 9,
+        r: 2.2 + i * 0.4,
+        speed: 0.95 + (i % 2) * 0.3,
+        phase: i * 0.9,
+        h: 1.5 + (i % 3) * 0.3,
+      };
+    });
+
+    // Placed voxel blocks
+    const blocksGroup = new THREE.Group();
+    scene.add(blocksGroup);
+    const sharedBlockGeo = new THREE.BoxGeometry(1, 1, 1);
+    const matCache = new Map<string, THREE.MeshLambertMaterial>();
+    let blockMeshes: THREE.Mesh[] = [];
+    const rebuildBlocks = () => {
+      while (blocksGroup.children.length > 0) blocksGroup.remove(blocksGroup.children[0]);
+      blockMeshes = [];
+      for (const b of blocksRef.current) {
+        let m = matCache.get(b.color);
+        if (!m) {
+          m = new THREE.MeshLambertMaterial({ color: b.color });
+          matCache.set(b.color, m);
+        }
+        const mesh = new THREE.Mesh(sharedBlockGeo, m);
+        mesh.position.set(b.x, b.y + 0.5, b.z);
+        mesh.userData.block = b;
+        blocksGroup.add(mesh);
+        blockMeshes.push(mesh);
+      }
+    };
+    rebuildBlocks();
+    rebuildBlocksRef.current = rebuildBlocks;
+
+    // Lightweight Burst Particle Pool (jumps, blocks, cars, splashes!)
+    const particles: { mesh: THREE.Mesh; vx: number; vy: number; vz: number; life: number }[] = [];
+    const partGeo = new THREE.BoxGeometry(0.24, 0.24, 0.24);
+    const spawnBurst = (x: number, y: number, z: number, color: string, count = 6) => {
+      for (let i = 0; i < count; i += 1) {
+        if (particles.length > 60) {
+          const oldest = particles.shift();
+          if (oldest) scene.remove(oldest.mesh);
+        }
+        const pm = new THREE.Mesh(partGeo, new THREE.MeshBasicMaterial({ color }));
+        pm.position.set(x, y, z);
+        scene.add(pm);
+        particles.push({
+          mesh: pm,
+          vx: (Math.random() - 0.5) * 6,
+          vy: 2 + Math.random() * 4.5,
+          vz: (Math.random() - 0.5) * 6,
+          life: 0.45 + Math.random() * 0.3,
+        });
+      }
+    };
+    spawnBurstRef.current = spawnBurst;
+
+    // Player Hero styled with the equipped outfit from the 300-outfit catalog!
+    const customHero: RpgHeroSave = {
+      ...loadRpgHero(),
+      outfitColor: activeOutfit.primaryColor,
+    };
+    const heroRig = buildHero3D(customHero);
+    if (activeOutfit.hasCape) {
+      const cape = new THREE.Mesh(
+        new THREE.BoxGeometry(0.76, 0.95, 0.1),
+        new THREE.MeshLambertMaterial({ color: activeOutfit.accentColor })
+      );
+      cape.position.set(0, 0.88, -0.34);
+      heroRig.bodyGroup.add(cape);
+    }
+    if (activeOutfit.hasCrown) {
+      const crown = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.32, 0.26, 0.24, 6),
+        new THREE.MeshBasicMaterial({ color: '#facc15' })
+      );
+      crown.position.set(0, 1.98, 0);
+      heroRig.bodyGroup.add(crown);
+    }
+    if (activeOutfit.hasGlow) {
+      const aura = new THREE.Mesh(
+        new THREE.RingGeometry(0.65, 0.9, 16),
+        new THREE.MeshBasicMaterial({ color: activeOutfit.accentColor, side: THREE.DoubleSide, transparent: true, opacity: 0.55 })
+      );
+      aura.rotation.x = -Math.PI / 2;
+      aura.position.y = 0.08;
+      heroRig.group.add(aura);
+    }
+
+    const playerPos = new THREE.Vector3(0, 0, 4);
+    let playerVy = 0;
+    let playerFacing = 0;
+    heroRig.group.position.copy(playerPos);
+    scene.add(heroRig.group);
+
+    // Drivable Car Rig!
+    const carBuilt = buildCar3D(activeCar.color, activeCar.accent, activeCar.isHover, activeCar.isPolice);
+    carBuilt.group.visible = inCarRef.current;
+    scene.add(carBuilt.group);
+
+    teleportRef.current = (tx: number, tz: number, ty?: number) => {
+      const nextY = typeof ty === 'number' && Number.isFinite(ty) ? THREE.MathUtils.clamp(ty, 0, 65) : 0.1;
+      playerPos.set(THREE.MathUtils.clamp(tx, -175, 175), nextY, THREE.MathUtils.clamp(tz, -175, 175));
+      playerVy = 0;
+      spawnBurst(playerPos.x, Math.max(0.5, playerPos.y + 0.5), playerPos.z, '#38bdf8', 10);
+    };
+
+    // Remote online players container
+    const remoteGroup = new THREE.Group();
+    scene.add(remoteGroup);
+    const remoteRigs = new Map<
+      string,
+      { rig: ReturnType<typeof buildHero3D>; lookKey: string; pos: THREE.Vector3; yaw: number }
+    >();
+    const projVec = new THREE.Vector3();
+
+    // Keyboard input
+    const keys = new Set<string>();
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA');
+      const k = e.key.toLowerCase();
+      if (!inInput && k === 'g' && isAdminRef.current) {
+        e.preventDefault();
+        setActiveModal((cur) => (cur === 'admin' ? null : 'admin'));
+        return;
+      }
+      if (pausedRef.current || inInput) return;
+      if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'e', 'q', 'c'].includes(k)) {
+        e.preventDefault();
+        if (k === ' ' && !(isAdminRef.current && flyModeRef.current)) jumpQueuedRef.current = true;
+        else keys.add(k);
+      } else if (k === 'shift') sprintRef.current = true;
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      keys.delete(k);
+      if (k === 'shift') sprintRef.current = false;
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+
+    // Pointer interaction (Place / Remove blocks or walk tap)
+    const raycaster = new THREE.Raycaster();
+    const ndc = new THREE.Vector2();
+    const walkTarget = new THREE.Vector2(0, 4);
+    let hasWalkTarget = false;
+    const onPointerDown = (e: PointerEvent) => {
+      if (pausedRef.current) return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      ndc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      ndc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(ndc, camera);
+
+      const mode = toolRef.current;
+      if (mode === 'place') {
+        const hits = raycaster.intersectObjects([...blockMeshes, ground], false);
+        if (hits.length > 0 && blocksRef.current.length < (roomCodeRef.current ? 195 : 400)) {
+          const hit = hits[0];
+          const n = hit.face ? hit.face.normal : new THREE.Vector3(0, 1, 0);
+          const p = hit.point.clone().addScaledVector(n, 0.45);
+          const gx = Math.round(p.x);
+          const gy = Math.max(0, Math.floor(p.y));
+          const gz = Math.round(p.z);
+          if (gy < 15 && !blocksRef.current.some((b) => blockKey(b.x, b.y, b.z) === blockKey(gx, gy, gz))) {
+            blocksRef.current = [...blocksRef.current, { x: gx, y: gy, z: gz, color: colorRef.current }];
+            setBlockCount(blocksRef.current.length);
+            rebuildBlocks();
+            spawnBurst(gx, gy + 0.6, gz, colorRef.current, 6);
+            serbest.trackQuest('q_block_5', 1);
+            if (roomCodeRef.current) void onlinePlaceBlockRef.current(gx, gy, gz, colorRef.current);
+            else saveBlocks(blocksRef.current);
+            playBlockPlaceSound(soundEnabledRef.current);
+          }
+        }
+        return;
+      }
+      if (mode === 'remove') {
+        const hits = raycaster.intersectObjects(blockMeshes, false);
+        if (hits.length > 0) {
+          const b = hits[0].object.userData.block as PlacedBlock | undefined;
+          if (b) {
+            const key = blockKey(b.x, b.y, b.z);
+            blocksRef.current = blocksRef.current.filter((item) => blockKey(item.x, item.y, item.z) !== key);
+            setBlockCount(blocksRef.current.length);
+            rebuildBlocks();
+            spawnBurst(b.x, b.y + 0.5, b.z, b.color, 6);
+            if (roomCodeRef.current) void onlineRemoveBlockRef.current(b.x, b.y, b.z);
+            else saveBlocks(blocksRef.current);
+            playBlockBreakSound(soundEnabledRef.current);
+          }
+        }
+        return;
+      }
+      const gHits = raycaster.intersectObject(ground, false);
+      if (gHits.length > 0) {
+        walkTarget.set(gHits[0].point.x, gHits[0].point.z);
+        hasWalkTarget = true;
+      }
+    };
+    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+
+    const onResize = () => {
+      viewportW = container.clientWidth || window.innerWidth;
+      viewportH = Math.max(1, container.clientHeight || window.innerHeight);
+      camera.aspect = viewportW / viewportH;
+      camera.updateProjectionMatrix();
+      renderer.setSize(viewportW, viewportH);
+    };
+    window.addEventListener('resize', onResize);
+
+    const targetCam = new THREE.Vector3();
+    const curLook = new THREE.Vector3(playerPos.x, 1, playerPos.z);
+    let frameId = 0;
+    let disposed = false;
+    let lastTime = performance.now();
+    let elapsed = 0;
+    let lastNearbyKey = '';
+    let dustCooldown = 0;
+
+    const tick = () => {
+      if (disposed) return;
+      const now = performance.now();
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+      elapsed += dt;
+
+      // Dynamic Day / Sunset / Night Cycle
+      const tm = timeModeRef.current;
+      const cycleAngle = tm === 'day' ? 1.15 : tm === 'sunset' ? 0.12 : tm === 'night' ? -1.1 : (elapsed * 0.08) % (Math.PI * 2);
+      const sunHeight = Math.sin(cycleAngle);
+      const isNightNow = sunHeight < -0.15;
+      const isSunsetNow = sunHeight >= -0.15 && sunHeight < 0.35;
+
+      sunOrb.position.set(Math.cos(cycleAngle) * 58, sunHeight * 42, -55);
+      moonOrb.position.set(-Math.cos(cycleAngle) * 58, -sunHeight * 42, -55);
+
+      if (isNightNow) {
+        scene.background = new THREE.Color('#0f172a');
+        scene.fog = new THREE.FogExp2('#1e293b', 0.0085);
+        hemi.color.set('#38bdf8');
+        hemi.intensity = 0.55;
+        sunLight.intensity = 0.45;
+        starMat.opacity = 0.9;
+        lampGlowMat.color.set('#fef08a');
+        carBuilt.headlightMat.color.set('#fef08a');
+        for (const wm of windowMats) wm.color.set('#fde047');
+      } else if (isSunsetNow) {
+        scene.background = new THREE.Color('#fb923c');
+        scene.fog = new THREE.FogExp2('#fdba74', 0.0072);
+        hemi.color.set('#fed7aa');
+        hemi.intensity = 0.95;
+        sunLight.intensity = 1.1;
+        starMat.opacity = 0.18;
+        for (const wm of windowMats) wm.color.set('#fef08a');
+      } else {
+        scene.background = new THREE.Color('#7dd3fc');
+        scene.fog = new THREE.FogExp2('#bae6fd', 0.0068);
+        hemi.color.set('#e0f2fe');
+        hemi.intensity = 1.15;
+        sunLight.intensity = 1.35;
+        starMat.opacity = 0;
+        for (const wm of windowMats) wm.color.set('#bae6fd');
+      }
+
+      // Police siren animation
+      if (carBuilt.sirenRed && carBuilt.sirenBlue) {
+        const flash = Math.floor(elapsed * 8) % 2 === 0;
+        carBuilt.sirenRed.color.set(flash ? '#ef4444' : '#450a0a');
+        carBuilt.sirenBlue.color.set(!flash ? '#38bdf8' : '#172554');
+      }
+
+      // Ocean gentle wave bob & sailboat rock
+      ocean.position.y = -0.85 + Math.sin(elapsed * 1.4) * 0.12;
+      boat.position.y = -0.5 + Math.sin(elapsed * 1.8) * 0.18;
+      boat.rotation.z = Math.sin(elapsed * 1.2) * 0.06;
+
+      // Player / Car Movement
+      let vx = pausedRef.current ? 0 : joyVecRef.current.x;
+      let vz = pausedRef.current ? 0 : joyVecRef.current.y;
+      if (!pausedRef.current) {
+        if (keys.has('a') || keys.has('arrowleft')) vx -= 1;
+        if (keys.has('d') || keys.has('arrowright')) vx += 1;
+        if (keys.has('w') || keys.has('arrowup')) vz -= 1;
+        if (keys.has('s') || keys.has('arrowdown')) vz += 1;
+      }
+
+      if (Math.hypot(vx, vz) > 0.08) hasWalkTarget = false;
+      else if (hasWalkTarget && !pausedRef.current) {
+        const dx = walkTarget.x - playerPos.x;
+        const dz = walkTarget.y - playerPos.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 0.4) hasWalkTarget = false;
+        else {
+          vx = dx / d;
+          vz = dz / d;
+        }
+      }
+
+      const len = Math.hypot(vx, vz);
+      const isMoving = len > 0.08;
+      const ridingCar = inCarRef.current;
+      const isFlying = isAdminRef.current && flyModeRef.current;
+      const adminSpeed = isAdminRef.current ? speedMultRef.current : 1;
+      const isNoclip = isAdminRef.current && noclipRef.current;
+      carBuilt.group.visible = ridingCar;
+
+      if (isMoving) {
+        const nx = vx / Math.max(1, len);
+        const nz = vz / Math.max(1, len);
+        const baseSpd = ridingCar ? carSpeedRef.current : isFlying ? 11.5 : 7.8;
+        const spd = (sprintRef.current ? baseSpd * 1.38 : baseSpd) * adminSpeed;
+        const maxBound = isFlying || isNoclip ? 175 : serbest.data.unlockedDistrict > 1 ? 160 : ISLAND_RADIUS + 4;
+        const nextX = THREE.MathUtils.clamp(playerPos.x + nx * spd * dt, -maxBound, maxBound);
+        const nextZ = THREE.MathUtils.clamp(playerPos.z + nz * spd * dt, -maxBound, maxBound);
+        playerPos.x = nextX;
+        playerPos.z = nextZ;
+
+        const targetYaw = Math.atan2(nx, nz);
+        let diff = targetYaw - playerFacing;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        playerFacing += diff * Math.min(1, dt * 12);
+
+        dustCooldown -= dt;
+        if (dustCooldown <= 0 && (isFlying || ridingCar || Math.hypot(playerPos.x, playerPos.z) > ISLAND_RADIUS - 0.5)) {
+          dustCooldown = isFlying ? 0.12 : ridingCar ? 0.14 : 0.25;
+          const nearSea = Math.hypot(playerPos.x, playerPos.z) > ISLAND_RADIUS - 0.5;
+          spawnBurst(
+            playerPos.x - Math.sin(playerFacing) * 1.2,
+            isFlying ? Math.max(0.2, playerPos.y) : 0.25,
+            playerPos.z - Math.cos(playerFacing) * 1.2,
+            isFlying ? '#c084fc' : nearSea ? '#38bdf8' : ridingCar ? '#facc15' : '#e2e8f0',
+            2
+          );
+        }
+      }
+
+      // Jump / Founder Fly Physics
+      if (isFlying) {
+        let vyDir = flyVertBtnRef.current;
+        if (!pausedRef.current) {
+          if (keys.has(' ') || keys.has('e')) vyDir += 1;
+          if (keys.has('q') || keys.has('c')) vyDir -= 1;
+        }
+        playerVy = 0;
+        if (vyDir !== 0) {
+          playerPos.y = THREE.MathUtils.clamp(
+            playerPos.y + Math.sign(vyDir) * 12 * Math.max(1, adminSpeed * 0.65) * dt,
+            0,
+            65
+          );
+        }
+        jumpQueuedRef.current = false;
+      } else {
+        if (jumpQueuedRef.current && playerPos.y <= 0.02) {
+          playerVy = ridingCar ? 9.2 : 9.0;
+          playJumpSound(soundEnabledRef.current);
+          spawnBurst(playerPos.x, 0.2, playerPos.z, '#ffffff', 5);
+        }
+        jumpQueuedRef.current = false;
+        if (playerPos.y > 0 || playerVy > 0) {
+          playerPos.y += playerVy * dt;
+          playerVy -= 22 * dt;
+          if (playerPos.y <= 0) {
+            playerPos.y = 0;
+            playerVy = 0;
+          }
+        }
+      }
+
+      heroRig.group.position.set(playerPos.x, ridingCar ? playerPos.y + 0.95 : playerPos.y, playerPos.z);
+      heroRig.group.rotation.y = playerFacing;
+      carBuilt.group.position.copy(playerPos);
+      carBuilt.group.rotation.y = playerFacing;
+
+      onlineSyncRef.current(playerPos.x, playerPos.y, playerPos.z, playerFacing, effectiveAvatarRef.current.worldId);
+
+      if (isMoving && playerPos.y <= 0.02 && !ridingCar) {
+        const swing = Math.sin(elapsed * 13);
+        heroRig.leftLeg.rotation.x = swing * 0.55;
+        heroRig.rightLeg.rotation.x = -swing * 0.55;
+        heroRig.leftArm.rotation.x = -swing * 0.45;
+        heroRig.rightArm.rotation.x = swing * 0.35;
+        heroRig.bodyGroup.position.y = Math.abs(Math.cos(elapsed * 13)) * 0.14;
+      } else {
+        heroRig.leftLeg.rotation.x = THREE.MathUtils.damp(heroRig.leftLeg.rotation.x, 0, 10, dt);
+        heroRig.rightLeg.rotation.x = THREE.MathUtils.damp(heroRig.rightLeg.rotation.x, 0, 10, dt);
+        heroRig.leftArm.rotation.x = THREE.MathUtils.damp(heroRig.leftArm.rotation.x, 0, 10, dt);
+        heroRig.rightArm.rotation.x = THREE.MathUtils.damp(heroRig.rightArm.rotation.x, 0, 10, dt);
+        heroRig.bodyGroup.position.y = Math.sin(elapsed * 3) * 0.04;
+      }
+
+      // Check proximity to buildings & monsters for instant "İçeri Gir" / "VS" prompt!
+      let found: NearbyPrompt | null = null;
+      for (const b of buildings) {
+        if (Math.hypot(playerPos.x - b.x, playerPos.z - b.doorZ) < 4.2) {
+          found = { kind: 'building', label: `${b.label} — İçeri Gir`, buildingKind: b.kind };
+          break;
+        }
+      }
+      if (!found) {
+        for (const m of monsterRigs) {
+          if (Math.hypot(playerPos.x - m.group.position.x, playerPos.z - m.group.position.z) < 4.0) {
+            found = {
+              kind: 'monster',
+              label: `${m.name} — Sorularla Savaş!`,
+              monsterName: m.name,
+              monsterColor: m.color,
+            };
+            break;
+          }
+        }
+      }
+      const nextKey = found ? `${found.kind}:${found.label}` : '';
+      if (nextKey !== lastNearbyKey) {
+        lastNearbyKey = nextKey;
+        setNearby(found);
+      }
+
+      // Animate Math Monsters
+      for (const m of monsterRigs) {
+        m.group.position.y = Math.abs(Math.sin(elapsed * 3.4 + m.phase)) * 0.45;
+        m.group.position.x = m.homeX + Math.sin(elapsed * 0.8 + m.phase) * 2.2;
+        m.group.rotation.y += dt * 1.1;
+      }
+
+      // Animate Particles
+      for (let i = particles.length - 1; i >= 0; i -= 1) {
+        const pt = particles[i];
+        pt.life -= dt;
+        if (pt.life <= 0) {
+          scene.remove(pt.mesh);
+          particles.splice(i, 1);
+          continue;
+        }
+        pt.mesh.position.x += pt.vx * dt;
+        pt.mesh.position.y += pt.vy * dt;
+        pt.mesh.position.z += pt.vz * dt;
+        pt.vy -= 12 * dt;
+        pt.mesh.scale.setScalar(Math.max(0.1, pt.life * 2));
+      }
+
+      // Remote multiplayer avatars
+      const activeRemote = remotePlayersRef.current;
+      const aliveIds = new Set<string>();
+      for (const rp of activeRemote) {
+        aliveIds.add(rp.uid);
+        const lookKey = `${rp.gender}|${rp.hairStyle}|${rp.hairColor}|${rp.outfitColor}`;
+        let entry = remoteRigs.get(rp.uid);
+        if (!entry || entry.lookKey !== lookKey) {
+          if (entry) {
+            remoteGroup.remove(entry.rig.group);
+            disposeObject(entry.rig.group);
+          }
+          const rig = buildHero3D({
+            ...createDefaultHero(),
+            name: rp.displayName,
+            gender: rp.gender,
+            hairStyle: rp.hairStyle,
+            hairColor: rp.hairColor,
+            outfitColor: rp.outfitColor,
+          });
+          remoteGroup.add(rig.group);
+          entry = { rig, lookKey, pos: new THREE.Vector3(rp.x, rp.y, rp.z), yaw: rp.yaw };
+          remoteRigs.set(rp.uid, entry);
+        }
+        entry.pos.x = THREE.MathUtils.damp(entry.pos.x, rp.x, 6, dt);
+        entry.pos.y = THREE.MathUtils.damp(entry.pos.y, rp.y, 8, dt);
+        entry.pos.z = THREE.MathUtils.damp(entry.pos.z, rp.z, 6, dt);
+        entry.yaw = THREE.MathUtils.damp(entry.yaw, rp.yaw, 8, dt);
+        entry.rig.group.position.copy(entry.pos);
+        entry.rig.group.rotation.y = entry.yaw;
+      }
+      for (const [id, entry] of remoteRigs.entries()) {
+        if (!aliveIds.has(id)) {
+          remoteGroup.remove(entry.rig.group);
+          disposeObject(entry.rig.group);
+          remoteRigs.delete(id);
+        }
+      }
+
+      // Cute critters & butterflies & clouds
+      for (const cr of critters) {
+        if (cr.wait > 0) {
+          cr.wait -= dt;
+          if (cr.wait <= 0) {
+            const ang = Math.random() * Math.PI * 2;
+            const d = 2 + Math.random() * 5;
+            cr.targetX = THREE.MathUtils.clamp(cr.homeX + Math.cos(ang) * d, -18, 18);
+            cr.targetZ = THREE.MathUtils.clamp(cr.homeZ + Math.sin(ang) * d, -18, 18);
+          }
+        } else {
+          const dx = cr.targetX - cr.rig.group.position.x;
+          const dz = cr.targetZ - cr.rig.group.position.z;
+          const d = Math.hypot(dx, dz);
+          if (d < 0.3) cr.wait = 1.2 + Math.random() * 2;
+          else {
+            cr.rig.group.position.x += (dx / d) * cr.speed * dt;
+            cr.rig.group.position.z += (dz / d) * cr.speed * dt;
+            cr.rig.group.rotation.y = Math.atan2(dx / d, dz / d);
+            cr.rig.body.position.y = Math.abs(Math.sin(elapsed * 9 + cr.phase)) * 0.24;
+          }
+        }
+      }
+      for (const b of butterflies) {
+        const a = elapsed * b.speed + b.phase;
+        b.rig.group.position.set(b.cx + Math.cos(a) * b.r, b.h + Math.sin(elapsed * 3 + b.phase) * 0.35, b.cz + Math.sin(a * 1.4) * b.r * 0.75);
+        b.rig.group.rotation.y = -a + Math.PI / 2;
+        const flap = Math.sin(elapsed * 18 + b.phase) * 0.65;
+        b.rig.leftWing.rotation.y = flap;
+        b.rig.rightWing.rotation.y = -flap;
+      }
+      for (const c of clouds) {
+        c.group.position.x += c.speed * dt;
+        if (c.group.position.x > 46) c.group.position.x = -46;
+      }
+
+      // Smooth Follow Camera
+      const camZoom = ridingCar ? 19.5 : isFlying ? 19.0 : 16.0;
+      const camY = (ridingCar ? 12.6 : 11.2) + playerPos.y * (isFlying ? 0.95 : 0.4);
+      targetCam.set(playerPos.x * 0.96, camY, playerPos.z * 0.96 + camZoom);
+      camera.position.lerp(targetCam, Math.min(1, dt * (isFlying ? 6.5 : 4.5)));
+      curLook.x = THREE.MathUtils.damp(curLook.x, playerPos.x, 6.0, dt);
+      curLook.y = THREE.MathUtils.damp(curLook.y, 1.2 + playerPos.y * (isFlying ? 0.92 : 0.4), 6.0, dt);
+      curLook.z = THREE.MathUtils.damp(curLook.z, playerPos.z, 6.0, dt);
+      camera.lookAt(curLook);
+
+      renderer.render(scene, camera);
+
+      // Project remote player nameplates + emotes
+      for (const [id, entry] of remoteRigs.entries()) {
+        const el = labelRefs.current.get(id);
+        if (!el) continue;
+        projVec.set(entry.pos.x, entry.pos.y + 2.8, entry.pos.z);
+        projVec.project(camera);
+        if (projVec.z > 1 || projVec.z < -1) {
+          el.style.opacity = '0';
+          continue;
+        }
+        el.style.opacity = '1';
+        el.style.transform = `translate3d(${((projVec.x * 0.5 + 0.5) * viewportW).toFixed(1)}px, ${((-projVec.y * 0.5 + 0.5) * viewportH).toFixed(1)}px, 0) translate(-50%, -100%)`;
+      }
+
+      frameId = requestAnimationFrame(tick);
+    };
+    frameId = requestAnimationFrame(tick);
+
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(frameId);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('resize', onResize);
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      groundTex.dispose();
+      sharedBlockGeo.dispose();
+      partGeo.dispose();
+      starGeo.dispose();
+      matCache.forEach((m) => m.dispose());
+      disposeObject(scene);
+      renderer.dispose();
+    };
+  }, [activeCar, activeOutfit, buildings, fastMode, serbest.data.unlockedDistrict, settings.soundEnabled]);
+
+  const cycleTimeMode = () => {
+    const order: TimeMode[] = ['day', 'sunset', 'night', 'auto'];
+    const next = order[(order.indexOf(timeMode) + 1) % order.length];
+    setTimeMode(next);
+    flashToast(
+      next === 'day'
+        ? 'Gündüz modu açıldı!'
+        : next === 'sunset'
+        ? 'Gün batımı modu!'
+        : next === 'night'
+        ? 'Gece modu açıldı (Yıldızlar & Işıklar)!'
+        : 'Otomatik Gece-Gündüz döngüsü!'
+    );
+  };
+
+  if (webglError) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-sky-100 p-6 text-center">
+        <div className="max-w-md rounded-3xl bg-white border border-slate-200 p-7 shadow-xl">
+          <h2 className="font-display text-2xl font-extrabold text-slate-900">3D Dünya Açılamadı</h2>
+          <p className="mt-2 text-sm text-slate-600">Cihazında WebGL desteği kapalı görünüyor.</p>
+          <button type="button" onClick={onBackToLauncher} className="mt-5 px-6 py-3 rounded-xl bg-blue-700 text-white font-bold cursor-pointer">
+            Oyun Merkezine Dön
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="fixed inset-0 bg-sky-200 overflow-hidden select-none">
+      {/* Fullscreen WebGL World */}
+      <div ref={mountRef} className="absolute inset-0" />
+
+      {/* Top HUD Bar */}
+      <div className="fixed top-2.5 left-2.5 right-2.5 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        {/* Left: Menu + Currencies */}
+        <div className="flex items-center gap-1.5 pointer-events-auto flex-wrap">
+          <button
+            type="button"
+            onClick={() => {
+              playTapSound(settings.soundEnabled);
+              onBackToLauncher();
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-white/95 hover:bg-white border-2 border-slate-200 shadow-md text-xs sm:text-sm font-extrabold text-slate-900 cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span className="hidden sm:inline">Menü</span>
+          </button>
+
+          <div className="flex items-center gap-2.5 px-3 py-2 rounded-2xl bg-white/95 border-2 border-slate-200 shadow-md text-xs font-extrabold tabular-nums">
+            <span className="inline-flex items-center gap-1 text-amber-700">
+              <Coins className="w-3.5 h-3.5" /> {serbest.data.coins}
+            </span>
+            <span className="text-blue-700">EPS {serbest.data.eps}</span>
+            <span className="hidden sm:inline text-purple-700">PSM {serbest.data.psm}</span>
+            <span className="text-emerald-700">Sv.{serbest.data.level}</span>
+          </div>
+
+          <FpsCounter />
+        </div>
+
+        {/* Right: Quick Feature Buttons */}
+        <div className="flex items-center gap-1.5 pointer-events-auto flex-wrap justify-end">
+          <button
+            type="button"
+            onClick={() => setActiveModal('online')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl border-b-[3px] text-white text-xs font-extrabold shadow-md cursor-pointer ${
+              online.roomCode ? 'bg-emerald-600 border-emerald-900' : 'bg-indigo-600 hover:bg-indigo-700 border-indigo-900'
+            }`}
+          >
+            <Wifi className="w-4 h-4" />
+            <span>{online.roomCode ? `${online.roomCode} (${online.players.length})` : 'Çevrimiçi'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveModal('account')}
+            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-2xl bg-white/95 hover:bg-white border-2 border-slate-200 shadow-md text-xs font-extrabold text-slate-900 cursor-pointer"
+            title="Hesap & Özel Ev"
+          >
+            <UserIcon className="w-4 h-4 text-blue-700" />
+            <span className="hidden md:inline">{online.user ? serbest.data.username : 'Hesap'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveModal('wardrobe')}
+            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-2xl bg-pink-600 hover:bg-pink-700 border-b-[3px] border-pink-900 text-white shadow-md text-xs font-extrabold cursor-pointer"
+            title="300 Kıyafetli Dolap"
+          >
+            <Shirt className="w-4 h-4" />
+            <span className="hidden lg:inline">Dolap</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setQuizState({ mode: 'solo' })}
+            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-2xl bg-blue-600 hover:bg-blue-700 border-b-[3px] border-blue-900 text-white shadow-md text-xs font-extrabold cursor-pointer"
+            title="Tüm Dersler Soru Arenası"
+          >
+            <Trophy className="w-4 h-4" />
+            <span className="hidden lg:inline">Soru VS</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveModal('quests')}
+            className="relative inline-flex items-center gap-1 px-2.5 py-2 rounded-2xl bg-amber-500 hover:bg-amber-600 border-b-[3px] border-amber-700 text-slate-950 shadow-md text-xs font-extrabold cursor-pointer"
+            title="Görevler"
+          >
+            <ScrollText className="w-4 h-4" />
+            {readyQuestCount > 0 && (
+              <span className="w-2.5 h-2.5 rounded-full bg-red-600 border border-white absolute -top-1 -right-1" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveModal('districts')}
+            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-2xl bg-teal-600 hover:bg-teal-700 border-b-[3px] border-teal-900 text-white shadow-md text-xs font-extrabold cursor-pointer"
+            title="Sonsuz Şehir Bölgeleri"
+          >
+            <MapPin className="w-4 h-4" />
+            <span className="hidden sm:inline">{serbest.data.unlockedDistrict}</span>
+          </button>
+
+          {serbest.isAdmin && (
+            <button
+              type="button"
+              onClick={() => setActiveModal('admin')}
+              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-2xl bg-purple-700 hover:bg-purple-800 border-b-[3px] border-purple-950 text-white shadow-md text-xs font-extrabold cursor-pointer"
+              title="Kurucu Paneli (Ywf067 · G tuşu)"
+            >
+              <Crown className="w-4 h-4 text-amber-300" />
+              <span className="hidden sm:inline">Kurucu</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={cycleTimeMode}
+            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-2xl bg-white/95 border-2 border-slate-200 shadow-md text-xs font-extrabold text-slate-900 cursor-pointer"
+            title="Gece / Gündüz Döngüsü"
+          >
+            {timeMode === 'night' ? (
+              <Moon className="w-4 h-4 text-indigo-600" />
+            ) : timeMode === 'sunset' ? (
+              <Sunrise className="w-4 h-4 text-orange-500" />
+            ) : (
+              <Sun className="w-4 h-4 text-amber-500" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setFastMode((f) => !f)}
+            className={`inline-flex items-center gap-1 px-2.5 py-2 rounded-2xl border-2 shadow-md text-xs font-extrabold cursor-pointer ${
+              fastMode ? 'bg-emerald-600 border-emerald-800 text-white' : 'bg-white/95 border-slate-200 text-slate-800'
+            }`}
+            title="FPS Boost"
+          >
+            <Zap className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Toast Notification */}
+      {toast && (
+        <div className="fixed top-18 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-2xl bg-slate-900 text-white text-xs sm:text-sm font-extrabold shadow-xl whitespace-nowrap">
+          {toast}
+        </div>
+      )}
+
+      {/* Floating Founder Quick Bar (ONLY visible to verified Ywf067!) */}
+      {serbest.isAdmin && !activeModal && !interiorBuilding && !quizState && (
+        <div className="fixed top-16 left-2.5 z-20 flex items-center gap-1.5 flex-wrap pointer-events-auto">
+          <button
+            type="button"
+            onClick={() => {
+              playWhooshSound(settings.soundEnabled);
+              setFlyMode((prev) => {
+                const next = !prev;
+                flashToast(next ? 'Uçma modu açıldı! (Space/E yukarı, Q/C aşağı)' : 'Uçma modu kapatıldı.');
+                return next;
+              });
+            }}
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-extrabold shadow-md cursor-pointer ${
+              flyMode
+                ? 'bg-sky-500 border-sky-700 text-white'
+                : 'bg-white/95 border-purple-300 text-purple-900'
+            }`}
+          >
+            <Feather className="w-3.5 h-3.5" />
+            <span>{flyMode ? 'Uçuş AÇIK' : 'Uç'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const order: (1 | 2 | 4 | 8)[] = [1, 2, 4, 8];
+              const next = order[(order.indexOf(speedMult) + 1) % order.length];
+              setSpeedMult(next);
+              flashToast(`Hız: ${next}x`);
+            }}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/95 border border-purple-300 text-purple-900 text-[11px] font-extrabold shadow-md cursor-pointer tabular-nums"
+          >
+            <span>Hız {speedMult}x</span>
+          </button>
+        </div>
+      )}
+
+      {/* Proximity Action Prompt (Enter ANY Building or Fight Math Monster!) */}
+      {nearby && !activeModal && !interiorBuilding && !quizState && (
+        <button
+          type="button"
+          onClick={() => {
+            playTapSound(settings.soundEnabled);
+            if (nearby.kind === 'building' && nearby.buildingKind) {
+              serbest.trackQuest('q_house', 1);
+              setInteriorBuilding(nearby.buildingKind);
+            } else if (nearby.kind === 'monster') {
+              setQuizState({
+                mode: 'monster',
+                monsterName: nearby.monsterName,
+                monsterColor: nearby.monsterColor,
+              });
+            }
+          }}
+          className={`tactile-key fixed bottom-22 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl border-b-4 text-white font-display text-base sm:text-lg font-extrabold shadow-2xl cursor-pointer animate-bounce ${
+            nearby.kind === 'monster'
+              ? 'bg-red-600 hover:bg-red-700 border-red-900'
+              : 'bg-emerald-600 hover:bg-emerald-700 border-emerald-900'
+          }`}
+        >
+          {nearby.kind === 'monster' ? <Flame className="w-5 h-5" /> : <DoorOpen className="w-5 h-5" />}
+          <span>{nearby.label}</span>
+        </button>
+      )}
+
+      {/* Bottom Center Toolbar: Walk / Place / Remove / Car / Garage */}
+      <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-2 max-w-[96vw]">
+        {tool === 'place' && (
+          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-white/95 border-2 border-slate-200 shadow-lg">
+            {BLOCK_PALETTE.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setSelectedColor(c.hex)}
+                aria-label={c.label}
+                className={`w-8 h-8 rounded-xl border-2 cursor-pointer transition-transform ${
+                  selectedColor === c.hex ? 'border-slate-900 scale-110 shadow' : 'border-white/80'
+                }`}
+                style={{ backgroundColor: c.hex }}
+              />
+            ))}
+          </div>
+        )}
+        <div className="flex items-center gap-1 p-1.5 rounded-2xl bg-white/95 border-2 border-slate-200 shadow-lg">
+          <button
+            type="button"
+            onClick={() => setTool('walk')}
+            className={`inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer ${
+              tool === 'walk' ? 'bg-blue-700 text-white' : 'text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            <Move className="w-4 h-4" />
+            <span className="hidden sm:inline">Gez</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTool('place')}
+            className={`inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer ${
+              tool === 'place' ? 'bg-emerald-600 text-white' : 'text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            <Hammer className="w-4 h-4" />
+            <span className="hidden sm:inline">Blok</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTool('remove')}
+            className={`inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer ${
+              tool === 'remove' ? 'bg-red-600 text-white' : 'text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={handleToggleCar}
+            className={`inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer ${
+              inCar ? 'bg-amber-500 text-slate-950' : 'bg-slate-100 text-slate-800 hover:bg-amber-100'
+            }`}
+          >
+            <Car className="w-4 h-4" />
+            <span className="hidden sm:inline">{inCar ? 'İn' : 'Araba'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveModal('garage')}
+            className="px-2.5 py-2 rounded-xl text-xs font-extrabold text-red-700 hover:bg-red-50 cursor-pointer"
+            title="Araba Galerisi"
+          >
+            Galeri
+          </button>
+          {blockCount > 0 && (
+            <button
+              type="button"
+              onClick={handleClearBlocks}
+              aria-label="Blokları temizle"
+              className="p-2 rounded-xl text-slate-500 hover:text-red-600 hover:bg-red-50 cursor-pointer"
+            >
+              <RotateCcw className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Bottom-Left Smartboard Touch Joystick */}
+      <div
+        ref={joyPadRef}
+        onPointerDown={(e) => {
+          activeTouchId.current = e.pointerId;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          updateJoystick(e.clientX, e.clientY);
+        }}
+        onPointerMove={(e) => {
+          if (activeTouchId.current === e.pointerId) updateJoystick(e.clientX, e.clientY);
+        }}
+        onPointerUp={resetJoystick}
+        onPointerCancel={resetJoystick}
+        className="fixed bottom-4 left-4 z-20 w-22 h-22 sm:w-26 sm:h-26 rounded-full bg-slate-900/35 border-2 border-white/75 flex items-center justify-center touch-none cursor-pointer"
+        aria-label="Hareket kolu"
+      >
+        <div
+          ref={joyKnobRef}
+          className="w-10 h-10 rounded-full bg-white/95 border-2 border-blue-600 shadow-lg pointer-events-none"
+        />
+      </div>
+
+      {/* Bottom-Right Jump / Founder Altitude Buttons */}
+      {serbest.isAdmin && flyMode ? (
+        <div className="fixed bottom-5 right-5 z-20 flex flex-col gap-2">
+          <button
+            type="button"
+            onPointerDown={() => {
+              flyVertBtnRef.current = 1;
+            }}
+            onPointerUp={() => {
+              flyVertBtnRef.current = 0;
+            }}
+            onPointerLeave={() => {
+              flyVertBtnRef.current = 0;
+            }}
+            onPointerCancel={() => {
+              flyVertBtnRef.current = 0;
+            }}
+            className="w-15 h-15 sm:w-16 sm:h-16 rounded-full bg-sky-500 hover:bg-sky-400 border-b-4 border-sky-800 text-white shadow-xl flex flex-col items-center justify-center font-extrabold text-[10px] cursor-pointer active:translate-y-0.5 touch-none"
+            aria-label="Yukarı uç"
+          >
+            <ArrowUp className="w-5 h-5" />
+            <span>Yukarı</span>
+          </button>
+          <button
+            type="button"
+            onPointerDown={() => {
+              flyVertBtnRef.current = -1;
+            }}
+            onPointerUp={() => {
+              flyVertBtnRef.current = 0;
+            }}
+            onPointerLeave={() => {
+              flyVertBtnRef.current = 0;
+            }}
+            onPointerCancel={() => {
+              flyVertBtnRef.current = 0;
+            }}
+            className="w-15 h-15 sm:w-16 sm:h-16 rounded-full bg-indigo-600 hover:bg-indigo-500 border-b-4 border-indigo-900 text-white shadow-xl flex flex-col items-center justify-center font-extrabold text-[10px] cursor-pointer active:translate-y-0.5 touch-none"
+            aria-label="Aşağı in"
+          >
+            <ArrowDown className="w-5 h-5" />
+            <span>Aşağı</span>
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onPointerDown={() => {
+            jumpQueuedRef.current = true;
+          }}
+          className="fixed bottom-5 right-5 z-20 w-16 h-16 sm:w-19 sm:h-19 rounded-full bg-amber-400 hover:bg-amber-300 border-b-4 border-amber-700 text-slate-900 shadow-xl flex flex-col items-center justify-center font-extrabold text-[11px] cursor-pointer active:translate-y-0.5"
+          aria-label="Zıpla"
+        >
+          <ArrowUp className="w-5 h-5" />
+          <span>Zıpla</span>
+        </button>
+      )}
+
+      {/* Projected Live Remote Player Nameplates & Emote Bubbles */}
+      <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
+        {online.otherPlayers.map((rp) => (
+          <div
+            key={rp.uid}
+            ref={(el) => {
+              labelRefs.current.set(rp.uid, el);
+            }}
+            className="absolute top-0 left-0 flex flex-col items-center gap-0.5 whitespace-nowrap"
+            style={{ opacity: 0 }}
+          >
+            {rp.emote && (
+              <span className="px-2.5 py-0.5 rounded-full bg-amber-300 border border-amber-500 text-slate-900 text-[11px] font-extrabold shadow">
+                {rp.emote}
+              </span>
+            )}
+            <span className="px-2 py-0.5 rounded-md bg-indigo-700/95 text-white text-[11px] font-bold shadow">
+              {rp.displayName}
+            </span>
+          </div>
+        ))}
+      </div>
+
+      {/* MODALS */}
+      {activeModal === 'online' && (
+        <OnlineRoomModal
+          title="Serbest Dünya 3D"
+          authReady={online.authReady}
+          user={online.user}
+          roomCode={online.roomCode}
+          isHost={online.isHost}
+          busy={online.busy}
+          errorMsg={online.errorMsg}
+          emailProviderDisabled={online.emailProviderDisabled}
+          players={online.players}
+          onSignIn={online.signIn}
+          onLoginAsGuest={online.loginAsGuest}
+          onLoginWithPassword={online.loginWithPassword}
+          onRegisterWithPassword={online.registerWithPassword}
+          onSendVerification={online.sendVerificationEmail}
+          onRefreshAuth={online.refreshAuthUser}
+          onSignOut={online.signOutUser}
+          onCreateRoom={online.createRoom}
+          onJoinRoom={online.joinRoom}
+          onLeaveRoom={online.leaveRoom}
+          onSendEmote={online.sendEmote}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+
+      {/* Real-Time Room Chat Panel */}
+      {online.roomCode && online.user && !activeModal && !interiorBuilding && !quizState && (
+        <RoomChatPanel
+          roomCode={online.roomCode}
+          currentUid={online.user.uid}
+          messages={online.messages}
+          onSendMessage={online.sendChatMessage}
+          soundEnabled={settings.soundEnabled}
+          bottomOffsetClass="bottom-32"
+        />
+      )}
+
+      {activeModal === 'account' && (
+        <AccountModal
+          user={online.user}
+          save={serbest.data}
+          isAdmin={serbest.isAdmin}
+          cloudStatus={serbest.cloudStatus}
+          authBusy={serbest.authBusy || online.busy}
+          authError={serbest.authError || online.errorMsg}
+          emailProviderDisabled={false}
+          onClearError={() => {
+            serbest.setAuthError(null);
+            online.setErrorMsg(null);
+          }}
+          onLoginAsGuest={async (nick) => {
+            const ok = await online.loginAsGuest(nick);
+            if (ok) flashToast(`Hoş geldin, ${nick.trim()}!`);
+            return ok;
+          }}
+          onRegister={serbest.registerWithUsername}
+          onLogin={serbest.loginWithUsername}
+          onSendVerification={online.sendVerificationEmail}
+          onRefreshAuth={online.refreshAuthUser}
+          onLogout={online.signOutUser}
+          onOpenAdmin={() => setActiveModal('admin')}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+
+      {activeModal === 'wardrobe' && (
+        <WardrobeModal
+          save={serbest.data}
+          onSelect={(id) => {
+            const res = serbest.buyOrEquipOutfit(id);
+            if (res !== 'insufficient') playEquipSound(settings.soundEnabled);
+            return res;
+          }}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+
+      {activeModal === 'quests' && (
+        <QuestsModal
+          save={serbest.data}
+          onClaim={(id) => {
+            if (serbest.claimQuest(id)) {
+              playCoinSound(settings.soundEnabled);
+              flashToast('Görev ödülü alındı!');
+            }
+          }}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+
+      {activeModal === 'garage' && (
+        <GarageModal
+          save={serbest.data}
+          onSelectCar={(id, priceCoins, pricePsm) => {
+            const ok = serbest.buyOrSelectCar(id, priceCoins, pricePsm);
+            if (ok !== 'insufficient') playEquipSound(settings.soundEnabled);
+            return ok;
+          }}
+          onMountCar={() => {
+            setInCar(true);
+            playCarStartSound(settings.soundEnabled);
+            serbest.trackQuest('q_car', 1);
+          }}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+
+      {activeModal === 'districts' && (
+        <DistrictsModal
+          save={serbest.data}
+          onUnlock={(c, e) => {
+            const ok = serbest.unlockNextDistrict(c, e);
+            if (ok) {
+              playLevelUpSound(settings.soundEnabled);
+              flashToast('Yeni şehir bölgesi açıldı!');
+            }
+            return ok;
+          }}
+          onTeleport={(tx, tz, name) => {
+            playTeleportSound(settings.soundEnabled);
+            teleportRef.current?.(tx, tz);
+            flashToast(`${name} bölgesine ışınlandın!`);
+          }}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+
+      {activeModal === 'admin' && (
+        <AdminModal
+          isAdmin={serbest.isAdmin}
+          save={serbest.data}
+          flyMode={flyMode}
+          speedMult={speedMult}
+          noclip={noclip}
+          onToggleFly={() => {
+            playWhooshSound(settings.soundEnabled);
+            setFlyMode((prev) => {
+              const next = !prev;
+              flashToast(next ? 'Uçma modu AÇIK!' : 'Uçma modu KAPALI.');
+              return next;
+            });
+          }}
+          onSetSpeedMult={(m) => {
+            playTapSound(settings.soundEnabled);
+            setSpeedMult(m);
+            flashToast(`Hız çarpanı: ${m}x`);
+          }}
+          onToggleNoclip={() => {
+            playWhooshSound(settings.soundEnabled);
+            setNoclip((prev) => {
+              const next = !prev;
+              flashToast(next ? 'Serbest geçiş AÇIK!' : 'Serbest geçiş KAPALI.');
+              return next;
+            });
+          }}
+          onTeleport={(tx, tz, label, ty) => {
+            playTeleportSound(settings.soundEnabled);
+            teleportRef.current?.(tx, tz, ty);
+            if (typeof ty === 'number' && ty > 1) setFlyMode(true);
+            flashToast(`${label} konumuna ışınlandın!`);
+          }}
+          onAddStats={(delta) => {
+            if (serbest.adminAddStats(delta)) {
+              if (delta.level || delta.unlockedDistrict) playLevelUpSound(settings.soundEnabled);
+              else playCoinSound(settings.soundEnabled);
+              flashToast('Kurucu eklemesi yapıldı!');
+            }
+          }}
+          onSetStats={(patch) => {
+            if (serbest.adminSetStats(patch)) {
+              playLevelUpSound(settings.soundEnabled);
+              flashToast('Değer güncellendi!');
+            }
+          }}
+          onGrantResources={() => {
+            if (serbest.adminGrantResources()) {
+              playCoinSound(settings.soundEnabled);
+              flashToast('Kurucu paketi eklendi!');
+            }
+          }}
+          onUnlockAllOutfits={() => {
+            if (serbest.adminUnlockAllOutfits()) {
+              playLevelUpSound(settings.soundEnabled);
+              flashToast('300 kıyafetin tamamı açıldı!');
+            }
+          }}
+          onUnlockAllCars={() => {
+            if (serbest.adminUnlockAllCars()) {
+              playCarStartSound(settings.soundEnabled);
+              flashToast('6 arabanın tamamı açıldı!');
+            }
+          }}
+          onUnlockDistricts={() => {
+            if (serbest.adminUnlockDistricts(5)) {
+              playLevelUpSound(settings.soundEnabled);
+              flashToast('+5 yeni şehir bölgesi açıldı!');
+            }
+          }}
+          onSetTime={(m) => {
+            playWhooshSound(settings.soundEnabled);
+            setTimeMode(m);
+            flashToast(`Zaman modu: ${m}`);
+          }}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+
+      {interiorBuilding && (
+        <BuildingInterior3D
+          building={interiorBuilding}
+          save={serbest.data}
+          activeOutfit={activeOutfit}
+          isNight={timeMode === 'night'}
+          isAdmin={serbest.isAdmin}
+          soundEnabled={settings.soundEnabled}
+          onSleepMorning={() => {
+            setTimeMode('day');
+            serbest.grantReward({ coins: 8, eps: 2 });
+            serbest.trackQuest('q_sleep', 1);
+            playCoinSound(settings.soundEnabled);
+            flashToast('Günaydın! Yatakta uyudun: +8 Altın · +2 EPS');
+          }}
+          onBounce={() => {
+            serbest.grantReward({ coins: 1, xp: 1 });
+          }}
+          onOpenWardrobe={() => setActiveModal('wardrobe')}
+          onOpenQuiz={() => setQuizState({ mode: 'solo' })}
+          onOpenGarage={() => setActiveModal('garage')}
+          onOpenQuests={() => setActiveModal('quests')}
+          onOpenAdmin={() => setActiveModal('admin')}
+          onUpdateHouse={serbest.updateHouse}
+          onExit={() => setInteriorBuilding(null)}
+        />
+      )}
+
+      {quizState && (
+        <QuizArenaModal
+          mode={quizState.mode}
+          monsterName={quizState.monsterName}
+          monsterColor={quizState.monsterColor}
+          save={serbest.data}
+          onReward={(r) => {
+            serbest.grantReward(r);
+            playCorrectSound(settings.soundEnabled, 1);
+          }}
+          onClose={() => setQuizState(null)}
+        />
+      )}
+    </div>
+  );
+}

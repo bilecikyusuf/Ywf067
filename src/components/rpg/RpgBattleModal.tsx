@@ -12,7 +12,13 @@ import {
   type RpgHeroSave,
 } from '../../types/rpg';
 import { generateGradeQuestion } from '../../utils/allGradesGenerator';
-import { playCorrectSound, playTapSound, playVictorySound, playWrongSound } from '../../utils/sound';
+import {
+  playAttackSound,
+  playCorrectSound,
+  playTapSound,
+  playVictorySound,
+  playWrongSound,
+} from '../../utils/sound';
 import { CuteEnemySprite, CuteHeroSprite, CutePetSprite } from './CuteSprite';
 
 interface RpgBattleModalProps {
@@ -58,6 +64,15 @@ export function RpgBattleModal({
   );
   const [heroHurt, setHeroHurt] = useState(false);
   const [enemyHurt, setEnemyHurt] = useState(false);
+  const [heroLunge, setHeroLunge] = useState(false);
+  const [enemyLunge, setEnemyLunge] = useState(false);
+  const [arenaShake, setArenaShake] = useState(false);
+  const [popups, setPopups] = useState<
+    { id: number; side: 'hero' | 'enemy'; text: string; sub?: string; color: string }[]
+  >([]);
+  const [bursts, setBursts] = useState<
+    { id: number; side: 'hero' | 'enemy'; color: string; kind: 'hit' | 'heal' | 'ice' | 'crit' }[]
+  >([]);
   const [locked, setLocked] = useState(false);
   const [outcome, setOutcome] = useState<'playing' | 'win' | 'lose'>('playing');
   const [extraCoinPct, setExtraCoinPct] = useState(0);
@@ -65,11 +80,33 @@ export function RpgBattleModal({
     null
   );
 
+  const vfxIdRef = useRef(1);
   const finishedRef = useRef(false);
   const lastTickRef = useRef<number>(Date.now());
   const heroHpRef = useRef<number>(heroStats.maxHp);
   const enemyHpRef = useRef<number>(enemyMaxHp);
   const enemyProgressRef = useRef<number>(0);
+
+  const spawnVfx = useCallback(
+    (
+      side: 'hero' | 'enemy',
+      text: string,
+      color: string,
+      kind: 'hit' | 'heal' | 'ice' | 'crit',
+      sub?: string
+    ) => {
+      const id = vfxIdRef.current++;
+      setPopups((prev) => [...prev.slice(-5), { id, side, text, sub, color }]);
+      setBursts((prev) => [...prev.slice(-4), { id, side, color, kind }]);
+      window.setTimeout(() => {
+        setPopups((prev) => prev.filter((p) => p.id !== id));
+      }, 980);
+      window.setTimeout(() => {
+        setBursts((prev) => prev.filter((b) => b.id !== id));
+      }, 560);
+    },
+    []
+  );
 
   const triggerEnemyAttack = useCallback(
     (reason: 'wrong' | 'timeout') => {
@@ -77,8 +114,14 @@ export function RpgBattleModal({
       const skill = ENEMY_SKILLS[Math.floor(Math.random() * ENEMY_SKILLS.length)];
       const dmg = Math.max(6, Math.round(enemyAtk * skill.damageMult));
       playWrongSound(settings.soundEnabled);
+      playAttackSound(settings.soundEnabled);
+      setEnemyLunge(true);
       setHeroHurt(true);
-      setTimeout(() => setHeroHurt(false), 320);
+      setArenaShake(true);
+      spawnVfx('hero', `-${dmg}`, '#ef4444', 'hit', skill.name);
+      setTimeout(() => setEnemyLunge(false), 340);
+      setTimeout(() => setHeroHurt(false), 360);
+      setTimeout(() => setArenaShake(false), 320);
 
       setBanner({
         tone: 'enemy',
@@ -92,6 +135,7 @@ export function RpgBattleModal({
         const healed = Math.min(enemyMaxHp, enemyHpRef.current + skill.healSelf);
         enemyHpRef.current = healed;
         setEnemyHp(healed);
+        spawnVfx('enemy', `+${skill.healSelf}`, '#10b981', 'heal', 'Yenileme');
       }
 
       const nextHeroHp = Math.max(0, heroHpRef.current - dmg);
@@ -113,7 +157,7 @@ export function RpgBattleModal({
         setLocked(false);
       }, 1100);
     },
-    [difficulty, enemy.name, enemyAtk, enemyMaxHp, hero.grade, hero.selectedUnits, settings.soundEnabled]
+    [difficulty, enemy.name, enemyAtk, enemyMaxHp, hero.grade, hero.selectedUnits, settings.soundEnabled, spawnVfx]
   );
 
   // Real-time enemy first-to-answer timer
@@ -150,20 +194,34 @@ export function RpgBattleModal({
         const powerMult = powerNext ? 2 : 1;
         const dmg = Math.round(heroStats.atk * skill.damageMult * powerMult);
         if (powerNext) setPowerNext(false);
-        playCorrectSound(settings.soundEnabled, 2);
+        playCorrectSound(settings.soundEnabled, powerMult === 2 ? 4 : 2);
+        playAttackSound(settings.soundEnabled);
+        setHeroLunge(true);
         setEnemyHurt(true);
-        setTimeout(() => setEnemyHurt(false), 320);
+        setArenaShake(true);
+        spawnVfx(
+          'enemy',
+          `-${dmg}`,
+          powerMult === 2 ? '#f59e0b' : skill.color || '#2563eb',
+          powerMult === 2 ? 'crit' : skill.slowEnemy ? 'ice' : 'hit',
+          powerMult === 2 ? 'KRİTİK 2×!' : skill.name
+        );
+        setTimeout(() => setHeroLunge(false), 340);
+        setTimeout(() => setEnemyHurt(false), 360);
+        setTimeout(() => setArenaShake(false), 300);
 
         if (skill.heal > 0) {
           const healed = Math.min(heroStats.maxHp, heroHpRef.current + skill.heal);
           heroHpRef.current = healed;
           setHeroHp(healed);
+          spawnVfx('hero', `+${skill.heal}`, '#10b981', 'heal', 'Şifa!');
         }
         if (skill.slowEnemy) {
           setSlowNext(true);
         }
         if (skill.coinBonusPct > 0) {
           setExtraCoinPct((c) => Math.min(100, c + skill.coinBonusPct));
+          spawnVfx('hero', `+${skill.coinBonusPct}%`, '#f59e0b', 'heal', 'Altın');
         }
 
         setBanner({
@@ -223,6 +281,7 @@ export function RpgBattleModal({
       question.answerLabel,
       selectedSkillId,
       settings.soundEnabled,
+      spawnVfx,
       triggerEnemyAttack,
     ]
   );
@@ -237,14 +296,17 @@ export function RpgBattleModal({
       const healed = Math.min(heroStats.maxHp, heroHpRef.current + 60);
       heroHpRef.current = healed;
       setHeroHp(healed);
+      spawnVfx('hero', '+60', '#10b981', 'heal', 'Can İksiri');
       setBanner({ tone: 'hero', text: 'Can İksiri içildi! +60 Can yenilendi.' });
     } else if (id === 'potion_freeze') {
       setSlowNext(true);
       enemyProgressRef.current = Math.max(0, enemyProgressRef.current - 35);
       setEnemyProgress(enemyProgressRef.current);
+      spawnVfx('enemy', 'BUZ!', '#0ea5e9', 'ice', 'Yavaşladı');
       setBanner({ tone: 'info', text: 'Buz İksiri! Rakip yavaşladı.' });
     } else if (id === 'potion_power') {
       setPowerNext(true);
+      spawnVfx('hero', '2× GÜÇ!', '#f59e0b', 'crit', 'Hazır');
       setBanner({ tone: 'hero', text: 'Güç İksiri! Sıradaki doğru cevabın 2× hasar vuracak!' });
     }
   };
@@ -290,10 +352,14 @@ export function RpgBattleModal({
           )}
         </div>
 
-        {/* Sprites + HP Bars */}
-        <div className="grid grid-cols-2 gap-4 sm:gap-8 rounded-3xl bg-gradient-to-b from-sky-50 via-emerald-50/70 to-emerald-100/70 border border-slate-200 p-4 sm:p-6">
+        {/* Sprites + HP Bars + Impact VFX Stage */}
+        <div
+          className={`relative grid grid-cols-2 gap-4 sm:gap-8 rounded-3xl bg-gradient-to-b from-sky-50 via-emerald-50/70 to-emerald-100/70 border border-slate-200 p-4 sm:p-6 overflow-hidden ${
+            arenaShake ? 'animate-shake' : ''
+          }`}
+        >
           {/* Hero Side */}
-          <div className="flex flex-col items-center gap-2">
+          <div className="relative flex flex-col items-center gap-2">
             <div className="w-full max-w-[230px]">
               <div className="flex items-center justify-between text-xs sm:text-sm font-bold text-slate-900 mb-1">
                 <span className="truncate">{hero.name}</span>
@@ -308,7 +374,17 @@ export function RpgBattleModal({
                 />
               </div>
             </div>
-            <div className="flex items-end justify-center gap-2">
+            <div
+              className={`relative flex items-end justify-center gap-2 ${
+                heroLunge ? 'animate-lunge-right' : ''
+              }`}
+            >
+              {powerNext && (
+                <div
+                  className="pointer-events-none absolute -inset-3 rounded-full bg-amber-300/35 ring-4 ring-amber-400/70 animate-pulse"
+                  aria-hidden="true"
+                />
+              )}
               {equippedPetDef && (
                 <div className="flex flex-col items-center -mb-0.5" title={equippedPetDef.name}>
                   <CutePetSprite kind={equippedPetDef.kind} size={46} />
@@ -325,11 +401,58 @@ export function RpgBattleModal({
                 size={104}
                 hurt={heroHurt}
               />
+
+              {/* Hero impact bursts */}
+              {bursts
+                .filter((b) => b.side === 'hero')
+                .map((b) => (
+                  <div key={b.id} className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                    <span
+                      className="animate-ring-burst absolute left-1/2 top-1/2 w-20 h-20 rounded-full border-4"
+                      style={{ borderColor: b.color }}
+                    />
+                    {Array.from({ length: 8 }).map((_, i) => (
+                      <span
+                        key={i}
+                        className="animate-spark-fly absolute left-1/2 top-1/2 w-2.5 h-2.5 rounded-full"
+                        style={
+                          {
+                            backgroundColor: b.color,
+                            '--ang': `${i * 45}deg`,
+                            '--dist': `${48 + (i % 2) * 18}px`,
+                          } as React.CSSProperties
+                        }
+                      />
+                    ))}
+                  </div>
+                ))}
+
+              {/* Hero floating numbers */}
+              {popups
+                .filter((p) => p.side === 'hero')
+                .map((p) => (
+                  <div
+                    key={p.id}
+                    className="animate-dmg-float pointer-events-none absolute left-1/2 top-2 z-20 flex flex-col items-center whitespace-nowrap"
+                  >
+                    {p.sub && (
+                      <span className="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-white/95 border border-slate-200 shadow-sm text-slate-800 mb-0.5">
+                        {p.sub}
+                      </span>
+                    )}
+                    <span
+                      className="font-display text-4xl sm:text-5xl font-black drop-shadow-[0_2px_0_rgba(255,255,255,0.95)] tabular-nums"
+                      style={{ color: p.color }}
+                    >
+                      {p.text}
+                    </span>
+                  </div>
+                ))}
             </div>
           </div>
 
           {/* Enemy Side */}
-          <div className="flex flex-col items-center gap-2">
+          <div className="relative flex flex-col items-center gap-2">
             <div className="w-full max-w-[230px]">
               <div className="flex items-center justify-between text-xs sm:text-sm font-bold text-slate-900 mb-1">
                 <span className="truncate">{enemy.name}</span>
@@ -360,12 +483,80 @@ export function RpgBattleModal({
                 </div>
               )}
             </div>
-            <CuteEnemySprite
-              kind={enemy.kind}
-              tint={enemy.tint}
-              size={enemy.isBoss ? 112 : 98}
-              hurt={enemyHurt}
-            />
+            <div className={`relative ${enemyLunge ? 'animate-lunge-left' : ''}`}>
+              {slowNext && (
+                <div
+                  className="pointer-events-none absolute -inset-2 rounded-full bg-sky-300/35 ring-4 ring-sky-400/75"
+                  aria-hidden="true"
+                />
+              )}
+              <CuteEnemySprite
+                kind={enemy.kind}
+                tint={enemy.tint}
+                size={enemy.isBoss ? 112 : 98}
+                hurt={enemyHurt}
+              />
+
+              {/* Enemy impact slash + shockwave + sparks */}
+              {bursts
+                .filter((b) => b.side === 'enemy')
+                .map((b) => (
+                  <div key={b.id} className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                    <span
+                      className="animate-ring-burst absolute left-1/2 top-1/2 w-24 h-24 rounded-full border-4"
+                      style={{ borderColor: b.color }}
+                    />
+                    {(b.kind === 'hit' || b.kind === 'crit') && (
+                      <span
+                        className="animate-slash-sweep absolute left-1/2 top-1/2 w-28 h-2.5 rounded-full shadow-md"
+                        style={{ backgroundColor: b.kind === 'crit' ? '#fbbf24' : '#ffffff' }}
+                      />
+                    )}
+                    {Array.from({ length: b.kind === 'crit' ? 12 : 9 }).map((_, i) => (
+                      <span
+                        key={i}
+                        className="animate-spark-fly absolute left-1/2 top-1/2 w-2.5 h-2.5 rounded-full"
+                        style={
+                          {
+                            backgroundColor: i % 2 === 0 ? b.color : '#fef08a',
+                            '--ang': `${(360 / (b.kind === 'crit' ? 12 : 9)) * i}deg`,
+                            '--dist': `${b.kind === 'crit' ? 76 : 56 + (i % 2) * 16}px`,
+                          } as React.CSSProperties
+                        }
+                      />
+                    ))}
+                  </div>
+                ))}
+
+              {/* Enemy floating damage popups */}
+              {popups
+                .filter((p) => p.side === 'enemy')
+                .map((p) => (
+                  <div
+                    key={p.id}
+                    className="animate-dmg-float pointer-events-none absolute left-1/2 top-2 z-20 flex flex-col items-center whitespace-nowrap"
+                  >
+                    {p.sub && (
+                      <span
+                        className="text-[11px] font-extrabold px-2 py-0.5 rounded-full border shadow-sm mb-0.5"
+                        style={{
+                          backgroundColor: p.color === '#f59e0b' ? '#fef3c7' : '#ffffff',
+                          borderColor: p.color,
+                          color: '#0f172a',
+                        }}
+                      >
+                        {p.sub}
+                      </span>
+                    )}
+                    <span
+                      className="font-display text-4xl sm:text-5xl font-black drop-shadow-[0_2px_0_rgba(255,255,255,0.95)] tabular-nums"
+                      style={{ color: p.color }}
+                    >
+                      {p.text}
+                    </span>
+                  </div>
+                ))}
+            </div>
           </div>
         </div>
 

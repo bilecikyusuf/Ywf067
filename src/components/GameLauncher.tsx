@@ -14,13 +14,15 @@ import {
 import { LAUNCHER_GAMES, type LauncherGameEntry, type LauncherGameId } from '../types/launcher';
 import type { GameSettings, GradeLevel } from '../types/game';
 import { getGradeLabel } from '../types/curriculum';
-import { playTapSound } from '../utils/sound';
+import { playLaunchSound, playTapSound } from '../utils/sound';
 import heroImage from '../assets/images/math_arena_hero_1797873394015.jpg';
 import secondGameImage from '../assets/images/sayi_kralligi_cover_1797962091297.jpg';
+import thirdGameImage from '../assets/images/serbest_dunya_cover_1798115310455.jpg';
 
 const COVER_MAP: Partial<Record<LauncherGameId, string>> = {
   'sayi-arenasi': heroImage,
   'oyun-2': secondGameImage,
+  'oyun-3': thirdGameImage,
 };
 
 interface GameLauncherProps {
@@ -54,10 +56,11 @@ export function GameLauncher({
     LAUNCHER_GAMES.find((g) => g.id === selectedId) ?? LAUNCHER_GAMES[0];
 
   const handlePrimaryAction = (game: LauncherGameEntry = selected) => {
-    playTapSound(settings.soundEnabled);
     if (game.status === 'ready') {
+      playLaunchSound(settings.soundEnabled);
       onLaunchGame(game.id);
     } else {
+      playTapSound(settings.soundEnabled);
       setComingSoonOpen(true);
     }
   };
@@ -82,8 +85,10 @@ export function GameLauncher({
         if (target) {
           e.preventDefault();
           if (target.status === 'ready') {
+            playLaunchSound(settings.soundEnabled);
             onLaunchGame(target.id);
           } else {
+            playTapSound(settings.soundEnabled);
             setComingSoonOpen(true);
           }
         }
@@ -91,7 +96,7 @@ export function GameLauncher({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [comingSoonOpen, onLaunchGame, selectedId, settings.inputMode]);
+  }, [comingSoonOpen, onLaunchGame, selectedId, settings.inputMode, settings.soundEnabled]);
 
   return (
     <div className="math-board-bg min-h-screen flex flex-col text-slate-900">
@@ -276,7 +281,7 @@ export function GameLauncher({
                 Oyunlarım
               </h2>
               <span className="text-sm text-slate-500 tabular-nums">
-                2 oyun hazır · 1 oyun bakımda
+                3 oyun hazır · v1.6.3
               </span>
             </div>
 
@@ -307,12 +312,14 @@ export function GameLauncher({
                   key={game.id}
                   type="button"
                   onClick={() => {
-                    playTapSound(settings.soundEnabled);
                     if (active && game.status === 'ready') {
+                      playLaunchSound(settings.soundEnabled);
                       onLaunchGame(game.id);
                     } else if (active && game.status === 'coming_soon') {
+                      playTapSound(settings.soundEnabled);
                       setComingSoonOpen(true);
                     } else {
+                      playTapSound(settings.soundEnabled);
                       setSelectedId(game.id);
                     }
                   }}

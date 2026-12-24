@@ -82,6 +82,7 @@ import {
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { GameLauncher } from './components/GameLauncher';
 import { SayiKralligiGame } from './components/rpg/SayiKralligiGame';
+import { SerbestDunyaGame } from './components/serbest/SerbestDunyaGame';
 import type { LauncherGameId } from './types/launcher';
 import heroImage from './assets/images/math_arena_hero_1797873394015.jpg';
 
@@ -144,6 +145,8 @@ export default function App() {
         setScreen('GRADE_SELECT');
       } else if (id === 'oyun-2') {
         setScreen('SAYI_KRALLIGI');
+      } else if (id === 'oyun-3') {
+        setScreen('SERBEST_DUNYA');
       }
     },
     [grade, settings.soundEnabled]
@@ -315,6 +318,11 @@ export default function App() {
         <SayiKralligiGame
           settings={settings}
           onUpdateSettings={updateSettings}
+          onBackToLauncher={() => setScreen('LAUNCHER')}
+        />
+      ) : screen === 'SERBEST_DUNYA' ? (
+        <SerbestDunyaGame
+          settings={settings}
           onBackToLauncher={() => setScreen('LAUNCHER')}
         />
       ) : (
