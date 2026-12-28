@@ -617,7 +617,7 @@ export function SayiKralligiWorld3D({
       worldGroup.add(shop);
       addProxy(SHOP_POS.x, SHOP_POS.z, 2.3, 3.6, {
         kind: 'shop',
-        label: 'Dükkana Gir',
+        label: 'Büyük Dükkan Evi',
       });
 
       // Glowing 15-World Portal
@@ -1238,11 +1238,11 @@ export function SayiKralligiWorld3D({
             labelRefs.current.set('shop', el);
           }}
           type="button"
-          onClick={() => onSelectTarget({ kind: 'shop', label: 'Dükkana Gir' })}
+          onClick={() => onSelectTarget({ kind: 'shop', label: 'Büyük Dükkan Evi' })}
           className="pointer-events-auto cursor-pointer absolute top-0 left-0 px-2.5 py-1 rounded-lg bg-amber-50 border-2 border-amber-400 text-amber-950 text-xs font-extrabold whitespace-nowrap shadow-sm"
           style={{ opacity: 0 }}
         >
-          Dükkan
+          Dükkan Evi
         </button>
 
         <button

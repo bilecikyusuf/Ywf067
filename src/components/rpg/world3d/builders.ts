@@ -496,64 +496,74 @@ export function buildElder3D(): RiggedElder {
  */
 export function buildShopStall3D(accentHex: string): THREE.Group {
   const group = new THREE.Group();
-  addShadowDisc(group, 2.1, 0.3);
+  addShadowDisc(group, 3.0, 0.32);
 
-  const woodMat = makeMat('#92400e', 0.75, 0.05);
-  const creamMat = makeMat('#fef3c7', 0.78, 0.0);
-  const awningMat = makeMat(accentHex, 0.58, 0.06);
+  const woodMat = makeMat('#78350f', 0.78, 0.04);
+  const creamMat = makeMat('#fef3c7', 0.82, 0.0);
+  const roofMat = makeMat(accentHex, 0.56, 0.06);
   const goldMat = makeMat('#f59e0b', 0.22, 0.88);
+  const windowMat = new THREE.MeshBasicMaterial({ color: '#fde047' });
 
-  // Wooden counter
-  const counter = new THREE.Mesh(new THREE.BoxGeometry(3.1, 1.0, 1.1), woodMat);
-  counter.position.set(0, 0.5, 0.45);
-  counter.castShadow = true;
-  counter.receiveShadow = true;
-  group.add(counter);
+  // Main grand shop house body
+  const base = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.9, 3.4), creamMat);
+  base.position.set(0, 1.45, -0.2);
+  base.castShadow = true;
+  base.receiveShadow = true;
+  group.add(base);
 
-  const topBoard = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.14, 1.3), creamMat);
-  topBoard.position.set(0, 1.05, 0.45);
-  group.add(topBoard);
-
-  // Support poles
-  for (const sx of [-1.4, 1.4]) {
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.7, 8), woodMat);
-    pole.position.set(sx, 1.35, 0.4);
-    pole.castShadow = true;
-    group.add(pole);
+  // Timber corner beams
+  for (const cx of [-2.18, 2.18]) {
+    for (const cz of [-1.88, 1.48]) {
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.0, 0.28), woodMat);
+      beam.position.set(cx, 1.5, cz);
+      group.add(beam);
+    }
   }
 
-  // Striped awning roof
-  const awning = new THREE.Mesh(new THREE.BoxGeometry(3.55, 0.22, 1.9), awningMat);
-  awning.position.set(0, 2.7, 0.15);
-  awning.rotation.x = 0.24;
-  awning.castShadow = true;
+  // Big Pitched Roof
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(3.85, 2.15, 4), roofMat);
+  roof.rotation.y = Math.PI / 4;
+  roof.scale.set(1.06, 1, 0.88);
+  roof.position.set(0, 3.92, -0.2);
+  roof.castShadow = true;
+  group.add(roof);
+
+  // Chimney
+  const chim = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.35, 0.55), makeMat('#57534e', 0.85, 0));
+  chim.position.set(1.4, 4.15, -0.8);
+  group.add(chim);
+
+  // Arch Doorway + Entrance Carpet
+  const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.95, 0.22), woodMat);
+  doorFrame.position.set(0, 0.98, 1.52);
+  group.add(doorFrame);
+  const doorInner = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.75, 0.24), makeMat('#451a03', 0.8, 0));
+  doorInner.position.set(0, 0.88, 1.54);
+  group.add(doorInner);
+  const mat = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.08, 0.95), makeMat('#dc2626', 0.75, 0));
+  mat.position.set(0, 0.04, 2.05);
+  group.add(mat);
+
+  // Warm Glowing Display Windows on both sides of door
+  for (const wx of [-1.42, 1.42]) {
+    const winFrame = new THREE.Mesh(new THREE.BoxGeometry(1.05, 1.05, 0.16), woodMat);
+    winFrame.position.set(wx, 1.65, 1.52);
+    group.add(winFrame);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.84, 0.18), windowMat);
+    glass.position.set(wx, 1.65, 1.53);
+    group.add(glass);
+  }
+
+  // Hanging Golden Shop Emblem Sign above door
+  const signBoard = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.52, 0.14), goldMat);
+  signBoard.position.set(0, 2.52, 1.68);
+  group.add(signBoard);
+
+  // Striped porch awning
+  const awning = new THREE.Mesh(new THREE.BoxGeometry(4.55, 0.18, 0.95), roofMat);
+  awning.position.set(0, 2.22, 1.88);
+  awning.rotation.x = 0.26;
   group.add(awning);
-
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(3.57, 0.23, 0.42), creamMat);
-  stripe.position.set(0, 2.71, 0.15);
-  stripe.rotation.x = 0.24;
-  group.add(stripe);
-
-  // Gold coin stacks on counter
-  for (const cx of [-0.9, -0.58, 0.95]) {
-    const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.22, 10), goldMat);
-    coin.position.set(cx, 1.24, 0.55);
-    group.add(coin);
-  }
-
-  // Cute shopkeeper behind counter
-  const sk = new THREE.Group();
-  sk.position.set(0, 0, -0.35);
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.46, 1.05, 14), makeMat('#d97706', 0.65, 0.05));
-  body.position.y = 0.72;
-  sk.add(body);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 14), makeMat('#fed7aa', 0.78, 0));
-  head.position.y = 1.56;
-  sk.add(head);
-  const beret = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.42, 0.18, 14), makeMat('#b91c1c', 0.65, 0.05));
-  beret.position.y = 1.95;
-  sk.add(beret);
-  group.add(sk);
 
   return group;
 }

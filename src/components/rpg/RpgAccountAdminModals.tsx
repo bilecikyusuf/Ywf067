@@ -21,7 +21,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import type { AppAuthUser } from '../../lib/appAuth';
+import { isLocalAccountMode, type AppAuthUser } from '../../lib/appAuth';
 import {
   PETS,
   PLAYER_SKILLS,
@@ -140,7 +140,11 @@ export function RpgAccountModal({
   return (
     <ModalShell
       title="Hesap & Bulut Kaydı"
-      subtitle="Sayı Krallığı 3D · Google yok, 2FA yok!"
+      subtitle={
+        isLocalAccountMode()
+          ? 'Uygulama İçi Hesap (Çevrimdışı da çalışır)'
+          : 'Sayı Krallığı 3D · Google yok, 2FA yok!'
+      }
       icon={<UserIcon className="w-6 h-6" />}
       accentClass="bg-blue-700"
       maxWidth="max-w-lg"
@@ -155,6 +159,8 @@ export function RpgAccountModal({
                 <span>
                   {user.isAnonymous
                     ? 'İsimle Hızlı Giriş'
+                    : isLocalAccountMode()
+                    ? 'Cihaza Kaydedildi (Çevrimdışı Hazır)'
                     : cloudStatus === 'synced'
                     ? 'Buluta Kaydedildi'
                     : cloudStatus === 'syncing'

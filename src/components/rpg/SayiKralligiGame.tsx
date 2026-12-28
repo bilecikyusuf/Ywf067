@@ -24,7 +24,10 @@ import {
   ArrowUp,
   Crown,
   Feather,
+  FlaskConical,
   PawPrint,
+  Shield,
+  Swords,
   Wifi,
 } from 'lucide-react';
 import type { GameSettings } from '../../types/game';
@@ -82,6 +85,7 @@ import { useOnlineRoom } from '../../hooks/useOnlineRoom';
 import { OnlineRoomModal } from '../online/OnlineRoomModal';
 import { RoomChatPanel } from '../online/RoomChatPanel';
 import { RpgAccountModal, RpgAdminModal } from './RpgAccountAdminModals';
+import { ShopInterior3D, type ShopDepartment } from './ShopInterior3D';
 
 const RPG_GFX_STORAGE_KEY = 'sayi_arenasi_rpg_gfx_v1';
 
@@ -119,8 +123,9 @@ export function SayiKralligiGame({
   const [nearbyTarget, setNearbyTarget] = useState<NearbyTargetInfo | null>(null);
   const [activeBattle, setActiveBattle] = useState<RpgEnemyTemplate | null>(null);
   const [questDialogOpen, setQuestDialogOpen] = useState(false);
+  const [shopInteriorOpen, setShopInteriorOpen] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
-  const [shopTab, setShopTab] = useState<'equip' | 'pets' | 'potions'>('equip');
+  const [shopTab, setShopTab] = useState<ShopDepartment>('armor');
   const [skillsOpen, setSkillsOpen] = useState(false);
   const [dailyModalOpen, setDailyModalOpen] = useState(false);
   const [portalOpen, setPortalOpen] = useState(false);
@@ -299,6 +304,7 @@ export function SayiKralligiGame({
     showCreator ||
       activeBattle ||
       questDialogOpen ||
+      shopInteriorOpen ||
       shopOpen ||
       skillsOpen ||
       dailyModalOpen ||
@@ -314,7 +320,7 @@ export function SayiKralligiGame({
       if (anyModalOpen) return;
       playTapSound(settings.soundEnabled);
       if (target.kind === 'elder') setQuestDialogOpen(true);
-      else if (target.kind === 'shop') setShopOpen(true);
+      else if (target.kind === 'shop') setShopInteriorOpen(true);
       else if (target.kind === 'portal') setPortalOpen(true);
       else if (target.kind === 'enemy' && target.enemy) setActiveBattle(target.enemy);
     },
@@ -1284,8 +1290,8 @@ export function SayiKralligiGame({
           <button
             type="button"
             onClick={() => {
-              setShopTab('equip');
-              setShopOpen(true);
+              playTapSound(settings.soundEnabled);
+              setShopInteriorOpen(true);
             }}
             className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-xs sm:text-sm font-bold text-amber-900 cursor-pointer"
           >
@@ -1708,7 +1714,23 @@ export function SayiKralligiGame({
         />
       )}
 
-      {/* Shop Modal (Ekipman · Evcil Hayvan · İksirler) */}
+      {/* Grand Walkable 3D Shop House Interior */}
+      {shopInteriorOpen && (
+        <ShopInterior3D
+          hero={hero}
+          soundEnabled={settings.soundEnabled}
+          onOpenDepartment={(dept) => {
+            setShopTab(dept);
+            setShopOpen(true);
+          }}
+          onExit={() => {
+            setShopOpen(false);
+            setShopInteriorOpen(false);
+          }}
+        />
+      )}
+
+      {/* Shop Modal (Zırhlar · Kılıçlar · Evcil Hayvan · İksirler) */}
       {shopOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4"
@@ -1721,10 +1743,22 @@ export function SayiKralligiGame({
             <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-200">
               <div>
                 <h2 className="font-display text-2xl font-extrabold text-slate-900">
-                  Krallık Dükkanı
+                  {shopTab === 'armor'
+                    ? 'Zırh & Kıyafet Bölümü'
+                    : shopTab === 'weapon'
+                    ? 'Kılıç & Silah Bölümü'
+                    : shopTab === 'pets'
+                    ? 'Evcil Hayvan Köşesi'
+                    : 'İksir & Simya Barı'}
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-600">
-                  Kıyafet, 3D evcil hayvan ve savaş iksirleriyle kahramanını güçlendir.
+                  {shopTab === 'armor'
+                    ? 'Zırhlarını ve şapkalarını buradan seçip kuşan.'
+                    : shopTab === 'weapon'
+                    ? 'Saldırı gücünü artıracak kılıçları buradan al.'
+                    : shopTab === 'pets'
+                    ? '3D dünyada seni takip eden sevimli dostunu sahiplen.'
+                    : 'Savaşta anında kullanacağın iksirleri stokla.'}
                 </p>
               </div>
               <div className="flex items-center gap-3">
@@ -1742,41 +1776,57 @@ export function SayiKralligiGame({
               </div>
             </div>
 
-            {/* Shop Tabs */}
-            <div className="mt-4 grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-100">
+            {/* 4-Department Shop Tabs */}
+            <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 rounded-xl bg-slate-100">
               <button
                 type="button"
-                onClick={() => setShopTab('equip')}
-                className={`py-2 rounded-lg text-xs sm:text-sm font-bold cursor-pointer ${
-                  shopTab === 'equip' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                onClick={() => setShopTab('armor')}
+                className={`inline-flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs sm:text-sm font-bold cursor-pointer ${
+                  shopTab === 'armor' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600'
                 }`}
               >
-                Ekipman
+                <Shield className="w-3.5 h-3.5" />
+                <span>Zırhlar</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShopTab('weapon')}
+                className={`inline-flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs sm:text-sm font-bold cursor-pointer ${
+                  shopTab === 'weapon' ? 'bg-white text-orange-700 shadow-xs' : 'text-slate-600'
+                }`}
+              >
+                <Swords className="w-3.5 h-3.5" />
+                <span>Kılıçlar</span>
               </button>
               <button
                 type="button"
                 onClick={() => setShopTab('pets')}
                 className={`inline-flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs sm:text-sm font-bold cursor-pointer ${
-                  shopTab === 'pets' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                  shopTab === 'pets' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600'
                 }`}
               >
-                <PawPrint className="w-3.5 h-3.5 text-emerald-700" />
-                <span>Evcil Hayvan</span>
+                <PawPrint className="w-3.5 h-3.5" />
+                <span>Petler</span>
               </button>
               <button
                 type="button"
                 onClick={() => setShopTab('potions')}
-                className={`py-2 rounded-lg text-xs sm:text-sm font-bold cursor-pointer ${
-                  shopTab === 'potions' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                className={`inline-flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs sm:text-sm font-bold cursor-pointer ${
+                  shopTab === 'potions' ? 'bg-white text-purple-700 shadow-xs' : 'text-slate-600'
                 }`}
               >
-                İksirler
+                <FlaskConical className="w-3.5 h-3.5" />
+                <span>İksirler</span>
               </button>
             </div>
 
-            {shopTab === 'equip' && (
+            {(shopTab === 'armor' || shopTab === 'weapon') && (
               <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {SHOP_ITEMS.map((item) => {
+                {SHOP_ITEMS.filter((item) =>
+                  shopTab === 'armor'
+                    ? item.slot === 'outfit' || item.slot === 'hat'
+                    : item.slot === 'weapon'
+                ).map((item) => {
                   const owned = hero.ownedItems.includes(item.id);
                   const equipped =
                     hero.equippedOutfit === item.id ||
