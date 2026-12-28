@@ -187,92 +187,98 @@ export interface DistrictDef {
   themeColor: string;
 }
 
-const ENDLESS_BIOMES = [
+export const TOTAL_NAMED_DISTRICTS = 30;
+
+const THIRTY_BIOMES: {
+  name: string;
+  ground: string;
+  accent: string;
+  monster: string;
+  mName: string;
+  theme: string;
+}[] = [
+  { name: 'Başlangıç Köyü & Sahil', ground: '#4ade80', accent: '#22c55e', monster: '#3b82f6', mName: 'Mavi Slime', theme: '#22c55e' },
+  { name: 'Kristal Şehir', ground: '#7dd3fc', accent: '#38bdf8', monster: '#0284c7', mName: 'Kristal Golem', theme: '#0ea5e9' },
+  { name: 'Altın Çöl & Piramitler', ground: '#fcd34d', accent: '#f59e0b', monster: '#d97706', mName: 'Çöl Akrebi', theme: '#f59e0b' },
+  { name: 'Buzul Krallığı', ground: '#e0f2fe', accent: '#bae6fd', monster: '#6366f1', mName: 'Buz Büyücüsü', theme: '#6366f1' },
   { name: 'Neon Vadisi', ground: '#34d399', accent: '#10b981', monster: '#ec4899', mName: 'Neon Ejderi', theme: '#06b6d4' },
   { name: 'Lav Şehri', ground: '#94a3b8', accent: '#64748b', monster: '#ef4444', mName: 'Kor Devi', theme: '#f97316' },
-  { name: 'Sakura Parkı', ground: '#86efac', accent: '#4ade80', monster: '#f472b6', mName: 'Pembe Ruh', theme: '#ec4899' },
+  { name: 'Sakura Parkı', ground: '#fbcfe8', accent: '#f472b6', monster: '#db2777', mName: 'Pembe Ruh', theme: '#ec4899' },
   { name: 'Gökkuşağı Yaylası', ground: '#a3e635', accent: '#65a30d', monster: '#8b5cf6', mName: 'Prizma Golem', theme: '#a855f7' },
   { name: 'Yıldız Limanı', ground: '#6ee7b7', accent: '#059669', monster: '#3b82f6', mName: 'Kaptan Slime', theme: '#2563eb' },
+  { name: 'Zümrüt Orman', ground: '#22c55e', accent: '#15803d', monster: '#14532d', mName: 'Yosun Muhafızı', theme: '#16a34a' },
+  { name: 'Bulut Kasabası', ground: '#f1f5f9', accent: '#cbd5e1', monster: '#0284c7', mName: 'Fırtına Kuşu', theme: '#38bdf8' },
+  { name: 'Şeker Diyarı', ground: '#fda4af', accent: '#fb7185', monster: '#f43f5e', mName: 'Jelibon Devi', theme: '#f43f5e' },
+  { name: 'Siber Metropol', ground: '#64748b', accent: '#334155', monster: '#06b6d4', mName: 'Lazer Robotu', theme: '#0891b2' },
+  { name: 'Altın Kanyon', ground: '#fdba74', accent: '#fb923c', monster: '#9a3412', mName: 'Kanyon Kartalı', theme: '#ea580c' },
+  { name: 'Ay Üssü', ground: '#cbd5e1', accent: '#94a3b8', monster: '#4f46e5', mName: 'Krater Robotu', theme: '#6366f1' },
+  { name: 'Mercan Adası', ground: '#5eead4', accent: '#2dd4bf', monster: '#0f766e', mName: 'Mercan Yengeci', theme: '#14b8a6' },
+  { name: 'Volkanik Kale', ground: '#78716c', accent: '#57534e', monster: '#dc2626', mName: 'Magma Şövalyesi', theme: '#dc2626' },
+  { name: 'Mantar Vadisi', ground: '#c4b5fd', accent: '#a78bfa', monster: '#7c3aed', mName: 'Spor Büyücüsü', theme: '#8b5cf6' },
+  { name: 'Kızıl Gezegen', ground: '#fca5a5', accent: '#ef4444', monster: '#7f1d1d', mName: 'Mars Gezgini', theme: '#b91c1c' },
+  { name: 'Güneş Tapınağı', ground: '#fde047', accent: '#eab308', monster: '#ca8a04', mName: 'Güneş Anka', theme: '#eab308' },
+  { name: 'Gece Feneri Koyu', ground: '#475569', accent: '#334155', monster: '#f59e0b', mName: 'Fener Hayaleti', theme: '#f59e0b' },
+  { name: 'Bambu Bahçesi', ground: '#86efac', accent: '#4ade80', monster: '#166534', mName: 'Panda Ustası', theme: '#22c55e' },
+  { name: 'Kraliyet Sarayı', ground: '#fde68a', accent: '#f59e0b', monster: '#9333ea', mName: 'Altın Şövalye', theme: '#a855f7' },
+  { name: 'Korsan Körfezi', ground: '#93c5fd', accent: '#3b82f6', monster: '#1e3a8a', mName: 'Korsan Kralı', theme: '#1d4ed8' },
+  { name: 'Dinazor Vadisi', ground: '#bef264', accent: '#84cc16', monster: '#4d7c0f', mName: 'Mini T-Rex', theme: '#65a30d' },
+  { name: 'Büyülü Kütüphane', ground: '#d8b4fe', accent: '#c084fc', monster: '#6b21a8', mName: 'Bilge Baykuş', theme: '#9333ea' },
+  { name: 'Hızlı Yarış Pisti', ground: '#a1a1aa', accent: '#71717a', monster: '#ef4444', mName: 'Turbo Bot', theme: '#dc2626' },
+  { name: 'Çiçekli Tepe', ground: '#bbf7d0', accent: '#4ade80', monster: '#ec4899', mName: 'Papatya Perisi', theme: '#f472b6' },
+  { name: 'Kuzey Işıkları', ground: '#67e8f9', accent: '#06b6d4', monster: '#4f46e5', mName: 'Aurora Ejderi', theme: '#06b6d4' },
+  { name: 'Sonsuz Taht Zirvesi', ground: '#fef08a', accent: '#facc15', monster: '#7e22ce', mName: 'İmparator Boss', theme: '#9333ea' },
 ];
 
 export function getDistrictDef(index: number): DistrictDef {
-  if (index <= 1) {
+  const safeIdx = Math.max(1, Math.floor(index));
+  if (safeIdx <= 30) {
+    const b = THIRTY_BIOMES[safeIdx - 1];
+    let centerX = 0;
+    let centerZ = 0;
+    if (safeIdx === 2) { centerX = 46; centerZ = 0; }
+    else if (safeIdx === 3) { centerX = 0; centerZ = -48; }
+    else if (safeIdx === 4) { centerX = -48; centerZ = -20; }
+    else if (safeIdx >= 5) {
+      // Neat concentric rings fitting comfortably inside the giant 3D open world
+      const k = safeIdx - 5;
+      const ring = Math.floor(k / 7) + 1;
+      const slot = k % 7;
+      const countInRing = Math.min(7, 30 - (4 + (ring - 1) * 7));
+      const angle = (slot / Math.max(1, countInRing)) * Math.PI * 2 + ring * 0.45;
+      const dist = 56 + ring * 38;
+      centerX = Math.round(Math.cos(angle) * dist);
+      centerZ = Math.round(Math.sin(angle) * dist);
+    }
     return {
-      index: 1,
-      name: 'Başlangıç Köyü & Sahil',
-      groundHex: '#4ade80',
-      accentHex: '#22c55e',
-      centerX: 0,
-      centerZ: 0,
-      unlockCostCoins: 0,
-      unlockCostEps: 0,
-      monsterColor: '#3b82f6',
-      monsterName: 'Mavi Slime',
-      themeColor: '#22c55e',
+      index: safeIdx,
+      name: b.name,
+      groundHex: b.ground,
+      accentHex: b.accent,
+      centerX,
+      centerZ,
+      unlockCostCoins: safeIdx === 1 ? 0 : Math.round(25 + (safeIdx - 2) * 32),
+      unlockCostEps: safeIdx === 1 ? 0 : Math.round(5 + (safeIdx - 2) * 6),
+      monsterColor: b.monster,
+      monsterName: b.mName,
+      themeColor: b.theme,
     };
   }
-  if (index === 2) {
-    return {
-      index: 2,
-      name: 'Kristal Şehir',
-      groundHex: '#7dd3fc',
-      accentHex: '#38bdf8',
-      centerX: 46,
-      centerZ: 0,
-      unlockCostCoins: 25,
-      unlockCostEps: 5,
-      monsterColor: '#0284c7',
-      monsterName: 'Kristal Golem',
-      themeColor: '#0ea5e9',
-    };
-  }
-  if (index === 3) {
-    return {
-      index: 3,
-      name: 'Altın Çöl & Piramitler',
-      groundHex: '#fcd34d',
-      accentHex: '#f59e0b',
-      centerX: 0,
-      centerZ: -48,
-      unlockCostCoins: 55,
-      unlockCostEps: 12,
-      monsterColor: '#d97706',
-      monsterName: 'Çöl Akrebi',
-      themeColor: '#f59e0b',
-    };
-  }
-  if (index === 4) {
-    return {
-      index: 4,
-      name: 'Buzul Krallığı',
-      groundHex: '#e0f2fe',
-      accentHex: '#bae6fd',
-      centerX: -48,
-      centerZ: -20,
-      unlockCostCoins: 95,
-      unlockCostEps: 20,
-      monsterColor: '#6366f1',
-      monsterName: 'Buz Büyücüsü',
-      themeColor: '#6366f1',
-    };
-  }
-  // Infinite procedural city sectors spiraling outward!
-  const bio = ENDLESS_BIOMES[(index - 5) % ENDLESS_BIOMES.length];
-  const ring = Math.floor((index - 5) / 4) + 1;
-  const angle = ((index - 5) * Math.PI) / 2 + ring * 0.4;
-  const dist = 48 + ring * 34;
+  const b = THIRTY_BIOMES[(safeIdx - 1) % THIRTY_BIOMES.length];
+  const ring = Math.floor((safeIdx - 31) / 8) + 5;
+  const angle = ((safeIdx - 31) * Math.PI) / 4 + ring * 0.35;
+  const dist = 56 + ring * 38;
   return {
-    index,
-    name: `${bio.name} #${index - 4}`,
-    groundHex: bio.ground,
-    accentHex: bio.accent,
+    index: safeIdx,
+    name: `${b.name} #${safeIdx - 30}`,
+    groundHex: b.ground,
+    accentHex: b.accent,
     centerX: Math.round(Math.cos(angle) * dist),
     centerZ: Math.round(Math.sin(angle) * dist),
-    unlockCostCoins: 110 + (index - 4) * 35,
-    unlockCostEps: 22 + (index - 4) * 8,
-    monsterColor: bio.monster,
-    monsterName: bio.mName,
-    themeColor: bio.theme,
+    unlockCostCoins: 110 + (safeIdx - 4) * 35,
+    unlockCostEps: 22 + (safeIdx - 4) * 8,
+    monsterColor: b.monster,
+    monsterName: b.mName,
+    themeColor: b.theme,
   };
 }
 

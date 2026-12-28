@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { Eye } from 'lucide-react';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { PETS, type RpgEnemyTemplate, type RpgHeroSave, type RpgWorldDef } from '../../../types/rpg';
 import {
@@ -48,6 +49,8 @@ interface SayiKralligiWorld3DProps {
   noclip?: boolean;
   flyVertRef?: React.MutableRefObject<number>;
   teleportRef?: React.MutableRefObject<((x: number, z: number, y?: number) => void) | null>;
+  mouseSensitivity?: number;
+  petSpeedPct?: number;
 }
 
 // World layout landmarks (centered around 0,0)
@@ -113,12 +116,32 @@ export function SayiKralligiWorld3D({
   noclip = false,
   flyVertRef,
   teleportRef,
+  mouseSensitivity = 1,
+  petSpeedPct = 0,
 }: SayiKralligiWorld3DProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const labelRefs = useRef<Map<string, HTMLButtonElement | null>>(new Map());
   const remoteLabelRefs = useRef<Map<string, HTMLDivElement | null>>(new Map());
   const miniHeroRef = useRef<HTMLDivElement>(null);
   const [webglError, setWebglError] = useState(false);
+  const [camMode, setCamMode] = useState<'tps' | 'fps' | 'top'>('tps');
+  const [pointerLocked, setPointerLocked] = useState(false);
+  const camModeRef = useRef<'tps' | 'fps' | 'top'>('tps');
+  const mouseSensRef = useRef(mouseSensitivity);
+  const petSpeedPctRef = useRef(petSpeedPct);
+  camModeRef.current = camMode;
+  mouseSensRef.current = mouseSensitivity;
+  petSpeedPctRef.current = petSpeedPct;
+
+  useEffect(() => {
+    if ((camMode !== 'fps' || paused) && typeof document !== 'undefined' && document.pointerLockElement) {
+      try {
+        document.exitPointerLock?.();
+      } catch {
+        // ignore
+      }
+    }
+  }, [camMode, paused]);
 
   // Refs for latest props without tearing down WebGL scene
   const heroRef = useRef(hero);
@@ -676,10 +699,15 @@ export function SayiKralligiWorld3D({
     // Keyboard state
     const keys = new Set<string>();
     const onKeyDown = (e: KeyboardEvent) => {
-      if (pausedRef.current) return;
+      if (pausedRef.current || typeof e.key !== 'string') return;
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
       const k = e.key.toLowerCase();
+      if (k === 'v') {
+        e.preventDefault();
+        setCamMode((cur) => (cur === 'tps' ? 'fps' : cur === 'fps' ? 'top' : 'tps'));
+        return;
+      }
       if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd', 'q', 'c'].includes(k)) {
         e.preventDefault();
         keys.add(k);
@@ -704,15 +732,78 @@ export function SayiKralligiWorld3D({
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
+      if (typeof e.key !== 'string') return;
       keys.delete(e.key.toLowerCase());
     };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
 
-    // Direct tap/click raycasting on 3D NPCs / Bots / Portal OR ground click-to-walk
+    // Camera orbit & zoom state (drag to look around, scroll wheel to zoom, V to cycle viewpoints!)
+    let camYaw = 0.08;
+    let camPitch = 0.56;
+    let camDistScale = 1.0;
+    let dragging = false;
+    let dragMoved = false;
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let lastDragX = 0;
+    let lastDragY = 0;
+
+    // Direct tap/click raycasting on 3D NPCs / Bots / Portal OR ground click-to-walk (drag = rotate camera!)
     const raycaster = new THREE.Raycaster();
+    const onPointerLockChange = () => {
+      setPointerLocked(document.pointerLockElement === renderer.domElement);
+    };
+    document.addEventListener('pointerlockchange', onPointerLockChange);
+
+    const onLockedMouseMove = (e: MouseEvent) => {
+      if (pausedRef.current || camModeRef.current !== 'fps') return;
+      if (document.pointerLockElement !== renderer.domElement) return;
+      const sens = 0.0028 * mouseSensRef.current;
+      camYaw -= e.movementX * sens;
+      camPitch = THREE.MathUtils.clamp(camPitch + e.movementY * sens, -0.62, 0.72);
+    };
+    document.addEventListener('mousemove', onLockedMouseMove);
+
     const onCanvasPointerDown = (e: PointerEvent) => {
       if (pausedRef.current) return;
+      // In FPS mode, request pointer lock so moving the mouse turns the view naturally!
+      if (camModeRef.current === 'fps' && document.pointerLockElement !== renderer.domElement) {
+        try {
+          const maybePromise = renderer.domElement.requestPointerLock?.() as unknown as Promise<void> | undefined;
+          if (maybePromise && typeof maybePromise.catch === 'function') maybePromise.catch(() => {});
+        } catch {
+          // graceful fallback to drag-look if blocked by iframe sandbox
+        }
+      }
+      dragging = true;
+      dragMoved = false;
+      dragStartX = e.clientX;
+      dragStartY = e.clientY;
+      lastDragX = e.clientX;
+      lastDragY = e.clientY;
+    };
+    const onCanvasPointerMove = (e: PointerEvent) => {
+      if (!dragging || pausedRef.current || document.pointerLockElement === renderer.domElement) return;
+      const dx = e.clientX - lastDragX;
+      const dy = e.clientY - lastDragY;
+      lastDragX = e.clientX;
+      lastDragY = e.clientY;
+      if (!dragMoved && Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY) > 6) {
+        dragMoved = true;
+      }
+      if (dragMoved) {
+        const sens = (camModeRef.current === 'fps' ? 0.0052 : 0.0068) * mouseSensRef.current;
+        camYaw -= dx * sens;
+        const minP = camModeRef.current === 'fps' ? -0.62 : 0.14;
+        const maxP = camModeRef.current === 'fps' ? 0.72 : 1.32;
+        camPitch = THREE.MathUtils.clamp(camPitch + dy * sens, minP, maxP);
+      }
+    };
+    const onCanvasPointerUp = (e: PointerEvent) => {
+      const wasDrag = dragMoved;
+      dragging = false;
+      if (wasDrag || pausedRef.current || document.pointerLockElement === renderer.domElement) return;
       const rect = renderer.domElement.getBoundingClientRect();
       _ndc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       _ndc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
@@ -736,7 +827,14 @@ export function SayiKralligiWorld3D({
         walkRing.visible = true;
       }
     };
+    const onCanvasWheel = (e: WheelEvent) => {
+      if (pausedRef.current) return;
+      camDistScale = THREE.MathUtils.clamp(camDistScale + e.deltaY * 0.0011, 0.45, 2.3);
+    };
     renderer.domElement.addEventListener('pointerdown', onCanvasPointerDown);
+    window.addEventListener('pointermove', onCanvasPointerMove);
+    window.addEventListener('pointerup', onCanvasPointerUp);
+    renderer.domElement.addEventListener('wheel', onCanvasWheel, { passive: true });
 
     // Responsive resize handling (caches dimensions so tick() causes zero layout thrash)
     const onResize = () => {
@@ -846,9 +944,15 @@ export function SayiKralligiWorld3D({
       const limZ = isFlying || isNoclip ? 60 : PLAY_LIMIT_Z;
 
       if (isMoving) {
-        const nx = vx / Math.max(1, len);
-        const nz = vz / Math.max(1, len);
-        const speed = (isFlying ? 10.5 : 7.4) * speedMultRef.current;
+        const rawX = vx / Math.max(1, len);
+        const rawZ = vz / Math.max(1, len);
+        const useCamRel = !hasWalkTarget;
+        const cosY = Math.cos(camYaw);
+        const sinY = Math.sin(camYaw);
+        const nx = useCamRel ? rawX * cosY + rawZ * sinY : rawX;
+        const nz = useCamRel ? -rawX * sinY + rawZ * cosY : rawZ;
+        const petBoost = 1 + petSpeedPctRef.current / 100;
+        const speed = (isFlying ? 10.5 : 7.4) * speedMultRef.current * petBoost;
         heroPosRef.current.x = THREE.MathUtils.clamp(
           heroPosRef.current.x + nx * speed * dt,
           -limX,
@@ -1093,25 +1197,61 @@ export function SayiKralligiWorld3D({
         b.rig.rightWing.rotation.y = -flap;
       }
 
-      // 6. Camera follow (smoothly zooms in on Bilge Dede during dialogue!)
+      // 6. Camera Viewpoint (3. Şahıs Orbit · 1. Şahıs Göz Bakışı · Kuş Bakışı)
+      const viewMode = camModeRef.current;
+      heroRig.group.visible = viewMode !== 'fps' || talkingRef.current;
       if (talkingRef.current) {
         _targetCamPos.set(ELDER_POS.x + 5.6, 3.6, ELDER_POS.z + 5.8);
         _targetLook.set(ELDER_POS.x, 1.9, ELDER_POS.z);
-      } else {
-        _targetCamPos.set(
-          heroPosRef.current.x * 0.72 + 1.2,
-          12.2 + heroPosRef.current.y * 0.85,
-          heroPosRef.current.z * 0.65 + 16.5
+        camera.position.x = THREE.MathUtils.damp(camera.position.x, _targetCamPos.x, 4.5, dt);
+        camera.position.y = THREE.MathUtils.damp(camera.position.y, _targetCamPos.y, 4.5, dt);
+        camera.position.z = THREE.MathUtils.damp(camera.position.z, _targetCamPos.z, 4.5, dt);
+        _currentLook.x = THREE.MathUtils.damp(_currentLook.x, _targetLook.x, 5.5, dt);
+        _currentLook.y = THREE.MathUtils.damp(_currentLook.y, _targetLook.y, 5.5, dt);
+        _currentLook.z = THREE.MathUtils.damp(_currentLook.z, _targetLook.z, 5.5, dt);
+        camera.lookAt(_currentLook);
+      } else if (viewMode === 'fps') {
+        const eyeY = heroPosRef.current.y + 1.72;
+        camera.position.set(heroPosRef.current.x, eyeY, heroPosRef.current.z);
+        const lookDist = 12;
+        camera.lookAt(
+          heroPosRef.current.x - Math.sin(camYaw) * Math.cos(camPitch) * lookDist,
+          eyeY - Math.sin(camPitch) * lookDist,
+          heroPosRef.current.z - Math.cos(camYaw) * Math.cos(camPitch) * lookDist
         );
-        _targetLook.set(heroPosRef.current.x * 0.85, 1.1 + heroPosRef.current.y * 0.7, heroPosRef.current.z * 0.78);
+      } else if (viewMode === 'top') {
+        const topH = 30 * camDistScale;
+        _targetCamPos.set(
+          heroPosRef.current.x + Math.sin(camYaw) * 8,
+          topH + heroPosRef.current.y * 0.8,
+          heroPosRef.current.z + Math.cos(camYaw) * 8
+        );
+        _targetLook.set(heroPosRef.current.x, 0.8 + heroPosRef.current.y * 0.7, heroPosRef.current.z);
+        camera.position.x = THREE.MathUtils.damp(camera.position.x, _targetCamPos.x, 5.5, dt);
+        camera.position.y = THREE.MathUtils.damp(camera.position.y, _targetCamPos.y, 5.5, dt);
+        camera.position.z = THREE.MathUtils.damp(camera.position.z, _targetCamPos.z, 5.5, dt);
+        _currentLook.x = THREE.MathUtils.damp(_currentLook.x, _targetLook.x, 6.5, dt);
+        _currentLook.y = THREE.MathUtils.damp(_currentLook.y, _targetLook.y, 6.5, dt);
+        _currentLook.z = THREE.MathUtils.damp(_currentLook.z, _targetLook.z, 6.5, dt);
+        camera.lookAt(_currentLook);
+      } else {
+        const baseDist = (flyModeRef.current ? 20.5 : 17.5) * camDistScale;
+        const horiz = Math.cos(camPitch) * baseDist;
+        const vert = Math.sin(camPitch) * baseDist;
+        _targetCamPos.set(
+          heroPosRef.current.x + Math.sin(camYaw) * horiz,
+          heroPosRef.current.y + Math.max(2.2, vert) + 0.9,
+          heroPosRef.current.z + Math.cos(camYaw) * horiz
+        );
+        _targetLook.set(heroPosRef.current.x, 1.2 + heroPosRef.current.y * 0.7, heroPosRef.current.z);
+        camera.position.x = THREE.MathUtils.damp(camera.position.x, _targetCamPos.x, 5.8, dt);
+        camera.position.y = THREE.MathUtils.damp(camera.position.y, _targetCamPos.y, 5.8, dt);
+        camera.position.z = THREE.MathUtils.damp(camera.position.z, _targetCamPos.z, 5.8, dt);
+        _currentLook.x = THREE.MathUtils.damp(_currentLook.x, _targetLook.x, 6.8, dt);
+        _currentLook.y = THREE.MathUtils.damp(_currentLook.y, _targetLook.y, 6.8, dt);
+        _currentLook.z = THREE.MathUtils.damp(_currentLook.z, _targetLook.z, 6.8, dt);
+        camera.lookAt(_currentLook);
       }
-      camera.position.x = THREE.MathUtils.damp(camera.position.x, _targetCamPos.x, 4.5, dt);
-      camera.position.y = THREE.MathUtils.damp(camera.position.y, _targetCamPos.y, 4.5, dt);
-      camera.position.z = THREE.MathUtils.damp(camera.position.z, _targetCamPos.z, 4.5, dt);
-      _currentLook.x = THREE.MathUtils.damp(_currentLook.x, _targetLook.x, 5.5, dt);
-      _currentLook.y = THREE.MathUtils.damp(_currentLook.y, _targetLook.y, 5.5, dt);
-      _currentLook.z = THREE.MathUtils.damp(_currentLook.z, _targetLook.z, 5.5, dt);
-      camera.lookAt(_currentLook);
 
       // 7. Compute nearest interactable
       let nextNearby: NearbyTargetInfo | null = null;
@@ -1176,6 +1316,11 @@ export function SayiKralligiWorld3D({
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('resize', onResize);
       renderer.domElement.removeEventListener('pointerdown', onCanvasPointerDown);
+      window.removeEventListener('pointermove', onCanvasPointerMove);
+      window.removeEventListener('pointerup', onCanvasPointerUp);
+      renderer.domElement.removeEventListener('wheel', onCanvasWheel);
+      document.removeEventListener('pointerlockchange', onPointerLockChange);
+      document.removeEventListener('mousemove', onLockedMouseMove);
       onCommitRef.current(heroPosRef.current.x, heroPosRef.current.z);
       disposeObject(scene);
       if (groundTexture) groundTexture.dispose();
@@ -1351,6 +1496,31 @@ export function SayiKralligiWorld3D({
           Harita
         </span>
       </div>
+      {/* Camera Viewpoint Switcher (TPS / FPS / Top-Down · V tuşu · Sürükleyip döndür) */}
+      <button
+        type="button"
+        onClick={() => setCamMode((cur) => (cur === 'tps' ? 'fps' : cur === 'fps' ? 'top' : 'tps'))}
+        title="Bakış Açısı Değiştir (V tuşu · 1. Şahısta tıklayınca fare kilitlenir)"
+        className="pointer-events-auto cursor-pointer fixed top-18 sm:top-[196px] left-3 sm:left-5 z-20 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 border-b-[3px] border-indigo-900 text-white text-xs font-extrabold shadow-lg"
+      >
+        <Eye className="w-4 h-4" />
+        <span>{camMode === 'tps' ? '3. Şahıs' : camMode === 'fps' ? '1. Şahıs' : 'Kuş Bakışı'}</span>
+      </button>
+
+      {/* FPS Crosshair & Pointer Lock Hint */}
+      {camMode === 'fps' && !paused && (
+        <>
+          <div className="pointer-events-none fixed inset-0 z-20 flex items-center justify-center">
+            <div className="relative w-5 h-5 opacity-80">
+              <span className="absolute left-1/2 top-0 bottom-0 w-0.5 -translate-x-1/2 bg-white shadow-[0_0_2px_#000]" />
+              <span className="absolute top-1/2 left-0 right-0 h-0.5 -translate-y-1/2 bg-white shadow-[0_0_2px_#000]" />
+            </div>
+          </div>
+          <div className="pointer-events-none fixed bottom-20 left-1/2 -translate-x-1/2 z-20 px-3 py-1 rounded-full bg-slate-950/75 text-white text-[11px] font-bold">
+            {pointerLocked ? 'Fare Kilitli · ESC ile çık' : 'Fareyi kilitlemek için ekrana tıkla'}
+          </div>
+        </>
+      )}
     </div>
   );
 }

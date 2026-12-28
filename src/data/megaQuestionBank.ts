@@ -507,17 +507,58 @@ export const MEGA_QUESTION_COUNT = MEGA_QUESTION_BANK.length;
 
 // Anti-repeat rolling ring buffer (remembers last 500 shown prompts!)
 const recentPromptHistory: string[] = [];
-const MAX_RECENT = 500;
+const RECENT_PROMPTS_STORAGE_KEY = 'sayi_arenasi_seen_prompts_v3';
+const MAX_RECENT = 8000;
+const recentPromptSet = new Set<string>(recentPromptHistory);
+
+try {
+  if (typeof window !== 'undefined' && window.localStorage) {
+    const raw = window.localStorage.getItem(RECENT_PROMPTS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as string[];
+      if (Array.isArray(parsed)) {
+        for (const p of parsed.slice(-MAX_RECENT)) {
+          if (typeof p === 'string') {
+            recentPromptHistory.push(p);
+            recentPromptSet.add(p);
+          }
+        }
+      }
+    }
+  }
+} catch {
+  // ignore storage errors
+}
+
+let promptPersistTimer: number | null = null;
+function schedulePromptPersist(): void {
+  if (typeof window === 'undefined' || promptPersistTimer !== null) return;
+  promptPersistTimer = window.setTimeout(() => {
+    promptPersistTimer = null;
+    try {
+      window.localStorage.setItem(
+        RECENT_PROMPTS_STORAGE_KEY,
+        JSON.stringify(recentPromptHistory.slice(-2500))
+      );
+    } catch {
+      // ignore quota errors
+    }
+  }, 1500);
+}
 
 export function markPromptUsed(prompt: string): void {
+  if (recentPromptSet.has(prompt)) return;
   recentPromptHistory.push(prompt);
+  recentPromptSet.add(prompt);
   if (recentPromptHistory.length > MAX_RECENT) {
-    recentPromptHistory.splice(0, recentPromptHistory.length - MAX_RECENT);
+    const removed = recentPromptHistory.shift();
+    if (removed !== undefined) recentPromptSet.delete(removed);
   }
+  schedulePromptPersist();
 }
 
 export function wasPromptRecentlyUsed(prompt: string): boolean {
-  return recentPromptHistory.includes(prompt);
+  return recentPromptSet.has(prompt);
 }
 
 let bankSeq = 0;

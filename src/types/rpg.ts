@@ -176,6 +176,7 @@ export interface PetDef {
   accent: string;
   bonusHp: number;
   bonusAtk: number;
+  speedPct: number;
   xpPct: number;
   coinPct: number;
 }
@@ -185,12 +186,13 @@ export const PETS: PetDef[] = [
     id: 'pet_owl',
     kind: 'owl',
     name: 'Minik Baykuş',
-    description: '+%15 XP, +15 Can',
+    description: '+%15 Hız · +20 Can · +5 Vurma · +%15 XP',
     price: 120,
     color: '#6366f1',
     accent: '#fef08a',
-    bonusHp: 15,
-    bonusAtk: 2,
+    bonusHp: 20,
+    bonusAtk: 5,
+    speedPct: 15,
     xpPct: 15,
     coinPct: 0,
   },
@@ -198,12 +200,13 @@ export const PETS: PetDef[] = [
     id: 'pet_cat',
     kind: 'cat',
     name: 'Şanslı Kedi',
-    description: '+%20 Altın, +4 Güç',
+    description: '+%25 Hız · +15 Can · +8 Vurma · +%20 Altın',
     price: 150,
     color: '#f59e0b',
     accent: '#fef3c7',
-    bonusHp: 10,
-    bonusAtk: 4,
+    bonusHp: 15,
+    bonusAtk: 8,
+    speedPct: 25,
     xpPct: 0,
     coinPct: 20,
   },
@@ -211,12 +214,13 @@ export const PETS: PetDef[] = [
     id: 'pet_dragon',
     kind: 'dragon_pet',
     name: 'Yavru Ejder',
-    description: '+12 Güç, +%15 Altın',
+    description: '+%22 Hız · +40 Can · +18 Vurma · +%15 Altın',
     price: 260,
     color: '#ef4444',
     accent: '#fbbf24',
-    bonusHp: 25,
-    bonusAtk: 12,
+    bonusHp: 40,
+    bonusAtk: 18,
+    speedPct: 22,
     xpPct: 10,
     coinPct: 15,
   },
@@ -224,14 +228,71 @@ export const PETS: PetDef[] = [
     id: 'pet_fairy',
     kind: 'fairy',
     name: 'Yıldız Perisi',
-    description: '+45 Can, +%25 XP',
+    description: '+%30 Hız · +65 Can · +12 Vurma · +%25 XP',
     price: 380,
     color: '#ec4899',
     accent: '#fde047',
-    bonusHp: 45,
-    bonusAtk: 8,
+    bonusHp: 65,
+    bonusAtk: 12,
+    speedPct: 30,
     xpPct: 25,
     coinPct: 15,
+  },
+  {
+    id: 'pet_thunder_cat',
+    kind: 'cat',
+    name: 'Yıldırım Kedisi',
+    description: '+%45 Hız · +50 Can · +22 Vurma · +%25 Altın',
+    price: 540,
+    color: '#06b6d4',
+    accent: '#facc15',
+    bonusHp: 50,
+    bonusAtk: 22,
+    speedPct: 45,
+    xpPct: 15,
+    coinPct: 25,
+  },
+  {
+    id: 'pet_storm_owl',
+    kind: 'owl',
+    name: 'Fırtına Baykuşu',
+    description: '+%38 Hız · +85 Can · +26 Vurma · +%30 XP',
+    price: 720,
+    color: '#0284c7',
+    accent: '#38bdf8',
+    bonusHp: 85,
+    bonusAtk: 26,
+    speedPct: 38,
+    xpPct: 30,
+    coinPct: 20,
+  },
+  {
+    id: 'pet_fire_dragon',
+    kind: 'dragon_pet',
+    name: 'Ateş Ejderi',
+    description: '+%40 Hız · +110 Can · +38 Vurma · +%30 Altın',
+    price: 980,
+    color: '#dc2626',
+    accent: '#fb923c',
+    bonusHp: 110,
+    bonusAtk: 38,
+    speedPct: 40,
+    xpPct: 25,
+    coinPct: 30,
+  },
+  {
+    id: 'pet_cosmic_fairy',
+    kind: 'fairy',
+    name: 'Kozmik Peri',
+    description: '+%55 Hız · +150 Can · +45 Vurma · +%40 XP',
+    price: 1350,
+    color: '#9333ea',
+    accent: '#fde047',
+    bonusHp: 150,
+    bonusAtk: 45,
+    speedPct: 55,
+    xpPct: 40,
+    coinPct: 35,
   },
 ];
 
@@ -987,11 +1048,13 @@ export function xpNeededForLevel(level: number): number {
 export function computeHeroStats(hero: RpgHeroSave): {
   maxHp: number;
   atk: number;
+  speedPct: number;
   xpBonusPct: number;
   coinBonusPct: number;
 } {
   let maxHp = 100 + (hero.level - 1) * 20;
   let atk = 24 + (hero.level - 1) * 6;
+  let speedPct = 0;
   let xpBonusPct = 0;
   let coinBonusPct = 0;
 
@@ -1013,11 +1076,12 @@ export function computeHeroStats(hero: RpgHeroSave): {
     if (pet) {
       maxHp += pet.bonusHp;
       atk += pet.bonusAtk;
+      speedPct += pet.speedPct;
       xpBonusPct += pet.xpPct;
       coinBonusPct += pet.coinPct;
     }
   }
-  return { maxHp, atk, xpBonusPct, coinBonusPct };
+  return { maxHp, atk, speedPct, xpBonusPct, coinBonusPct };
 }
 
 export function buildQuest(chapter: number, unitWord: string, worldName?: string): RpgQuest {

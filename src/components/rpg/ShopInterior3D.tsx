@@ -573,6 +573,7 @@ export function ShopInterior3D({
     // Controls
     const keys = new Set<string>();
     const onKeyDown = (e: KeyboardEvent) => {
+      if (typeof e.key !== 'string') return;
       const k = e.key.toLowerCase();
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) {
         e.preventDefault();
@@ -585,7 +586,10 @@ export function ShopInterior3D({
         }
       }
     };
-    const onKeyUp = (e: KeyboardEvent) => keys.delete(e.key.toLowerCase());
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (typeof e.key !== 'string') return;
+      keys.delete(e.key.toLowerCase());
+    };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
 

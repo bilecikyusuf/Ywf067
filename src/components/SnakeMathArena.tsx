@@ -272,6 +272,7 @@ export function SnakeMathArena({
   // Keyboard controls
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (typeof e.key !== 'string') return;
       const k = e.key.toLowerCase();
       if (k === 'arrowup' || k === 'w') {
         e.preventDefault();

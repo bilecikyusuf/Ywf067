@@ -294,6 +294,7 @@ export function TugArena({ grade, topic, selectedUnits, difficulty, settings, is
   useEffect(() => {
     if (settings.inputMode !== 'desktop' || settings.answerMode !== 'multiple' || isPaused) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (typeof e.key !== 'string') return;
       const k = e.key.toLowerCase();
       const blueMap: Record<string, number> = { a: 0, s: 1, d: 2, f: 3 };
       const redMap: Record<string, number> = {

@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import type { GameSettings } from '../../types/game';
 import { FpsCounter } from '../common/FpsCounter';
+import { PatchNotesModal } from '../common/PatchNotesModal';
 import { apiFetch } from '../../lib/appAuth';
 import {
   GRADE_UNITS,
@@ -130,6 +131,7 @@ export function SayiKralligiGame({
   const [dailyModalOpen, setDailyModalOpen] = useState(false);
   const [portalOpen, setPortalOpen] = useState(false);
   const [rpgSettingsOpen, setRpgSettingsOpen] = useState(false);
+  const [patchNotesOpen, setPatchNotesOpen] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [portalFlashing, setPortalFlashing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -210,6 +212,7 @@ export function SayiKralligiGame({
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+      if (typeof e.key !== 'string') return;
       if (e.key.toLowerCase() === 'g') {
         e.preventDefault();
         setAdminModalOpen((v) => !v);
@@ -310,6 +313,7 @@ export function SayiKralligiGame({
       dailyModalOpen ||
       portalOpen ||
       rpgSettingsOpen ||
+      patchNotesOpen ||
       onlineModalOpen ||
       accountModalOpen ||
       adminModalOpen
@@ -1161,6 +1165,8 @@ export function SayiKralligiGame({
         noclip={isAdmin && noclip}
         flyVertRef={flyVertRef}
         teleportRef={teleportRef}
+        mouseSensitivity={settings.mouseSensitivity ?? 1}
+        petSpeedPct={stats.speedPct}
       />
 
       {/* Portal Warp Flash */}
@@ -1316,6 +1322,17 @@ export function SayiKralligiGame({
             title="Karakter & Sınıf"
           >
             <User className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              playTapSound(settings.soundEnabled);
+              setPatchNotesOpen(true);
+            }}
+            className="flex items-center justify-center w-9 h-9 rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-800 cursor-pointer"
+            title="Güncelleme ve Yama Notları"
+          >
+            <ScrollText className="w-4 h-4" />
           </button>
           <button
             type="button"
@@ -1895,6 +1912,17 @@ export function SayiKralligiGame({
                           <div className="mt-0.5 text-xs font-semibold text-slate-600">
                             {pet.description}
                           </div>
+                          <div className="mt-1.5 flex flex-wrap gap-1">
+                            <span className="px-1.5 py-0.5 rounded-md bg-sky-100 text-sky-800 text-[10px] font-extrabold">
+                              +%{pet.speedPct} Hız
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">
+                              +{pet.bonusHp} Can
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded-md bg-orange-100 text-orange-800 text-[10px] font-extrabold">
+                              +{pet.bonusAtk} Vurma
+                            </span>
+                          </div>
                         </div>
                       </div>
                       <button
@@ -2121,6 +2149,27 @@ export function SayiKralligiGame({
                 </div>
               </div>
 
+              {/* Mouse / Camera Sensitivity */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 flex flex-col gap-2">
+                <div className="flex items-center justify-between text-xs font-bold text-slate-800">
+                  <span>Fare &amp; Kamera Hassasiyeti</span>
+                  <span className="font-mono text-indigo-700 tabular-nums">
+                    {(settings.mouseSensitivity ?? 1).toFixed(1)}x
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0.2}
+                  max={3.0}
+                  step={0.1}
+                  value={settings.mouseSensitivity ?? 1}
+                  onChange={(e) =>
+                    onUpdateSettings({ ...settings, mouseSensitivity: Number(e.target.value) })
+                  }
+                  className="w-full accent-indigo-600 cursor-pointer"
+                />
+              </div>
+
               {/* Sound Toggle */}
               <button
                 type="button"
@@ -2200,6 +2249,11 @@ export function SayiKralligiGame({
           </div>
         </div>
       )}
+      <PatchNotesModal
+        open={patchNotesOpen}
+        gameId="oyun-2"
+        onClose={() => setPatchNotesOpen(false)}
+      />
     </div>
   );
 }

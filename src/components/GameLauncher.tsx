@@ -1,20 +1,41 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Play,
-  Info,
   Maximize2,
   Minimize2,
   Hand,
   Keyboard,
-  ArrowRight,
   X,
   Gamepad2,
-  Wrench,
+  KeyRound,
+  Download,
+  CheckCircle2,
+  Trash2,
+  Sparkles,
+  Trophy,
+  HelpCircle,
+  Settings,
+  ScrollText,
+  Image as ImageIcon,
+  HardDrive,
+  Info,
 } from 'lucide-react';
-import { LAUNCHER_GAMES, type LauncherGameEntry, type LauncherGameId } from '../types/launcher';
+import {
+  GLOBAL_PATCH_NOTES,
+  LAUNCHER_GAMES,
+  LAUNCHER_VERSION,
+  type GameSceneSlot,
+  type LauncherGameEntry,
+  type LauncherGameId,
+} from '../types/launcher';
 import type { GameSettings, GradeLevel } from '../types/game';
 import { getGradeLabel } from '../types/curriculum';
 import { playLaunchSound, playTapSound } from '../utils/sound';
+import {
+  PatchNotesList,
+  PatchNotesModal,
+  SystemRequirementsCard,
+} from './common/PatchNotesModal';
 import heroImage from '../assets/images/math_arena_hero_1797873394015.jpg';
 import secondGameImage from '../assets/images/sayi_kralligi_cover_1797962091297.jpg';
 import thirdGameImage from '../assets/images/serbest_dunya_cover_1798115310455.jpg';
@@ -24,6 +45,28 @@ const COVER_MAP: Partial<Record<LauncherGameId, string>> = {
   'oyun-2': secondGameImage,
   'oyun-3': thirdGameImage,
 };
+
+const INSTALLED_STORAGE_KEY = 'sayi_arenasi_launcher_installed_v2';
+
+function loadInstalledSet(): Record<string, boolean> {
+  try {
+    const raw = window.localStorage.getItem(INSTALLED_STORAGE_KEY);
+    if (raw) {
+      return JSON.parse(raw) as Record<string, boolean>;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return {};
+}
+
+function saveInstalledSet(map: Record<string, boolean>): void {
+  try {
+    window.localStorage.setItem(INSTALLED_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore
+  }
+}
 
 interface GameLauncherProps {
   grade: GradeLevel;
@@ -48,406 +91,908 @@ export function GameLauncher({
   onOpenHelp,
   onToggleFullscreen,
 }: GameLauncherProps) {
-  const [selectedId, setSelectedId] = useState<LauncherGameId>('sayi-arenasi');
+  const [selectedId, setSelectedId] = useState<'home' | LauncherGameId>('home');
+  const [galleryFilter, setGalleryFilter] = useState<'all' | LauncherGameId>('all');
   const [failedImages, setFailedImages] = useState<Partial<Record<LauncherGameId, boolean>>>({});
   const [comingSoonOpen, setComingSoonOpen] = useState(false);
+  const [globalNotesOpen, setGlobalNotesOpen] = useState(false);
+  const [previewSlot, setPreviewSlot] = useState<{
+    slot: GameSceneSlot;
+    game: LauncherGameEntry;
+  } | null>(null);
+  const [installed, setInstalled] = useState<Record<string, boolean>>(() => loadInstalledSet());
+  const [installingId, setInstallingId] = useState<LauncherGameId | null>(null);
+  const [installPct, setInstallPct] = useState(0);
+  const installTimerRef = useRef<number | null>(null);
+  const mainScrollRef = useRef<HTMLDivElement | null>(null);
 
+  const isHome = selectedId === 'home';
   const selected: LauncherGameEntry =
     LAUNCHER_GAMES.find((g) => g.id === selectedId) ?? LAUNCHER_GAMES[0];
+  const isSelectedInstalled = Boolean(installed[selected.id]);
 
-  const handlePrimaryAction = (game: LauncherGameEntry = selected) => {
-    if (game.status === 'ready') {
-      playLaunchSound(settings.soundEnabled);
-      onLaunchGame(game.id);
-    } else {
-      playTapSound(settings.soundEnabled);
-      setComingSoonOpen(true);
+  const allScreenshots = LAUNCHER_GAMES.flatMap((game) =>
+    game.scenes
+      .filter((s) => Boolean(s.imageSrc))
+      .map((slot) => ({ slot, game }))
+  );
+  const filteredScreenshots =
+    galleryFilter === 'all'
+      ? allScreenshots
+      : allScreenshots.filter((item) => item.game.id === galleryFilter);
+
+  useEffect(() => {
+    return () => {
+      if (installTimerRef.current !== null) window.clearInterval(installTimerRef.current);
+    };
+  }, []);
+
+  const selectGame = (id: 'home' | LauncherGameId) => {
+    playTapSound(settings.soundEnabled);
+    setSelectedId(id);
+    if (mainScrollRef.current) {
+      mainScrollRef.current.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
 
+  const startInstall = (id: LauncherGameId) => {
+    if (installingId) return;
+    playTapSound(settings.soundEnabled);
+    setInstallingId(id);
+    setInstallPct(0);
+    let pct = 0;
+    installTimerRef.current = window.setInterval(() => {
+      pct = Math.min(100, pct + Math.round(8 + Math.random() * 14));
+      setInstallPct(pct);
+      if (pct >= 100) {
+        if (installTimerRef.current !== null) {
+          window.clearInterval(installTimerRef.current);
+          installTimerRef.current = null;
+        }
+        setInstalled((prev) => {
+          const next = { ...prev, [id]: true };
+          saveInstalledSet(next);
+          return next;
+        });
+        setInstallingId(null);
+        playLaunchSound(settings.soundEnabled);
+      }
+    }, 110);
+  };
+
+  const uninstallGame = (id: LauncherGameId) => {
+    if (installingId === id) return;
+    playTapSound(settings.soundEnabled);
+    setInstalled((prev) => {
+      const next = { ...prev, [id]: false };
+      saveInstalledSet(next);
+      return next;
+    });
+  };
+
+  const handlePrimaryAction = (game: LauncherGameEntry = selected) => {
+    if (game.status === 'coming_soon') {
+      playTapSound(settings.soundEnabled);
+      setComingSoonOpen(true);
+      return;
+    }
+    if (!installed[game.id]) {
+      startInstall(game.id);
+      return;
+    }
+    playLaunchSound(settings.soundEnabled);
+    onLaunchGame(game.id);
+  };
+
   useEffect(() => {
-    if (settings.inputMode !== 'desktop' || comingSoonOpen) return;
+    if (settings.inputMode !== 'desktop' || comingSoonOpen || globalNotesOpen || previewSlot) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (typeof e.key !== 'string') return;
       if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
         e.preventDefault();
         setSelectedId((prev) => {
+          if (prev === 'home') return LAUNCHER_GAMES[0].id;
           const idx = LAUNCHER_GAMES.findIndex((g) => g.id === prev);
           return LAUNCHER_GAMES[(idx + 1) % LAUNCHER_GAMES.length].id;
         });
       } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
         e.preventDefault();
         setSelectedId((prev) => {
+          if (prev === 'home') return LAUNCHER_GAMES[LAUNCHER_GAMES.length - 1].id;
           const idx = LAUNCHER_GAMES.findIndex((g) => g.id === prev);
           return LAUNCHER_GAMES[(idx - 1 + LAUNCHER_GAMES.length) % LAUNCHER_GAMES.length].id;
         });
-      } else if (e.key === 'Enter') {
+      } else if (e.key === 'Enter' && selectedId !== 'home') {
         const target = LAUNCHER_GAMES.find((g) => g.id === selectedId);
         if (target) {
           e.preventDefault();
-          if (target.status === 'ready') {
-            playLaunchSound(settings.soundEnabled);
-            onLaunchGame(target.id);
-          } else {
-            playTapSound(settings.soundEnabled);
-            setComingSoonOpen(true);
-          }
+          handlePrimaryAction(target);
         }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [comingSoonOpen, onLaunchGame, selectedId, settings.inputMode, settings.soundEnabled]);
+  });
 
   return (
-    <div className="math-board-bg min-h-screen flex flex-col text-slate-900">
-      {/* Strict 3-zone Top Bar */}
-      <header className="w-full border-b border-slate-200/90 bg-white/90 backdrop-blur-xs shrink-0">
-        <div className="max-w-7xl mx-auto px-5 sm:px-8 h-18 flex items-center justify-between gap-8">
-          <span className="font-display text-2xl font-extrabold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
-            Oyun Merkezi
-          </span>
+    <div className="h-screen flex bg-[#0b1020] text-white select-none overflow-hidden">
+      {/* Riot Client–Style Left Vertical Game Rail */}
+      <aside className="hidden md:flex flex-col items-center gap-3 w-[74px] py-4 bg-[#070a15] border-r border-white/10 shrink-0">
+        <button
+          type="button"
+          onClick={() => selectGame('home')}
+          className={`w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 hover:brightness-110 flex items-center justify-center shadow-lg mb-2 text-white cursor-pointer transition-all border-2 ${
+            isHome
+              ? 'border-white scale-105 shadow-[0_0_20px_rgba(56,189,248,0.4)]'
+              : 'border-white/20 opacity-90 hover:opacity-100'
+          }`}
+          title={`Ana Bölge · Oyun Merkezi v${LAUNCHER_VERSION}`}
+          aria-label="Ana Bölge"
+        >
+          <Gamepad2 className="w-6 h-6 text-white" />
+        </button>
 
-          <nav className="hidden md:flex items-center gap-7 text-sm font-semibold text-slate-600">
-            <a
-              href="#oyun-kutuphanesi"
-              className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
-            >
-              Oyunlar
-            </a>
+        <div className="w-8 h-px bg-white/10 mb-1" />
+
+        {LAUNCHER_GAMES.map((game) => {
+          const active = game.id === selectedId;
+          const isLocked = game.status === 'coming_soon';
+          const isReady = Boolean(installed[game.id]);
+          return (
             <button
+              key={game.id}
               type="button"
-              onClick={onOpenScores}
-              className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              onClick={() => selectGame(game.id)}
+              title={game.title}
+              className={`relative w-12 h-12 rounded-2xl overflow-hidden cursor-pointer transition-all border-2 ${
+                active
+                  ? 'border-white scale-105 shadow-[0_0_20px_rgba(255,255,255,0.25)]'
+                  : 'border-white/15 opacity-75 hover:opacity-100 hover:border-white/40'
+              }`}
             >
-              Skorlar
+              {isLocked ? (
+                <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-orange-400 via-orange-500 to-amber-600">
+                  <KeyRound className="w-6 h-6 text-white drop-shadow" strokeWidth={2.4} />
+                </div>
+              ) : COVER_MAP[game.id] && !failedImages[game.id] ? (
+                <img
+                  src={COVER_MAP[game.id]}
+                  alt={game.coverAlt}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="w-full h-full bg-slate-800 flex items-center justify-center">
+                  <Gamepad2 className="w-5 h-5" />
+                </div>
+              )}
+              {!isLocked && isReady && (
+                <span className="absolute bottom-0.5 right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border border-slate-950" />
+              )}
             </button>
+          );
+        })}
+
+        <div className="mt-auto flex flex-col items-center gap-2 pt-3 border-t border-white/10 w-full">
+          <button
+            type="button"
+            onClick={() => {
+              playTapSound(settings.soundEnabled);
+              setGlobalNotesOpen(true);
+            }}
+            title="Genel Güncelleme & Yama Notları"
+            className="w-10 h-10 rounded-xl hover:bg-white/10 flex items-center justify-center text-sky-300 hover:text-white cursor-pointer"
+          >
+            <ScrollText className="w-5 h-5" />
+          </button>
+          <button
+            type="button"
+            onClick={onOpenScores}
+            title="Skorlar"
+            className="w-10 h-10 rounded-xl hover:bg-white/10 flex items-center justify-center text-slate-300 hover:text-white cursor-pointer"
+          >
+            <Trophy className="w-5 h-5" />
+          </button>
+          <button
+            type="button"
+            onClick={onOpenHelp}
+            title="Nasıl Oynanır"
+            className="w-10 h-10 rounded-xl hover:bg-white/10 flex items-center justify-center text-slate-300 hover:text-white cursor-pointer"
+          >
+            <HelpCircle className="w-5 h-5" />
+          </button>
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            title="Ayarlar"
+            className="w-10 h-10 rounded-xl hover:bg-white/10 flex items-center justify-center text-slate-300 hover:text-white cursor-pointer"
+          >
+            <Settings className="w-5 h-5" />
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Selected-Game Area */}
+      <div className="flex-1 min-w-0 flex flex-col h-screen">
+        {/* Sleek Top Header */}
+        <header className="h-16 px-4 sm:px-8 border-b border-white/10 bg-[#0b1020]/95 backdrop-blur-sm flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="font-display text-lg sm:text-2xl font-extrabold tracking-tight text-white truncate">
+              {isHome ? 'Oyun Merkezi' : selected.title}
+            </span>
+            <span className="font-mono text-xs font-extrabold px-2 py-0.5 rounded-md bg-white/10 border border-white/15 text-sky-300 tabular-nums shrink-0">
+              v{LAUNCHER_VERSION}
+            </span>
+            <span className="hidden sm:inline text-xs font-semibold text-slate-400 truncate">
+              {isHome ? '· Ana Bölge' : '· Oyun Merkezi'}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={onOpenHelp}
-              className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              onClick={() => {
+                playTapSound(settings.soundEnabled);
+                setGlobalNotesOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-xs font-bold text-sky-200 cursor-pointer"
             >
-              Nasıl Oynanır
+              <ScrollText className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Yama Notları</span>
             </button>
             <button
               type="button"
               onClick={onOpenSettings}
-              className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex md:hidden items-center justify-center w-9 h-9 rounded-xl bg-white/10 hover:bg-white/15 text-white cursor-pointer"
+              aria-label="Ayarlar"
             >
-              Ayarlar
+              <Settings className="w-4 h-4" />
             </button>
-          </nav>
+            <button
+              type="button"
+              onClick={onToggleFullscreen}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold text-slate-100 cursor-pointer"
+            >
+              {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              <span>{isFullscreen ? 'Küçült' : 'Tam Ekran'}</span>
+            </button>
+          </div>
+        </header>
 
+        {/* Compact Mobile Game Switcher (keeps mobile usable without bottom library grid) */}
+        <nav className="flex md:hidden items-center gap-2 px-4 py-2.5 bg-[#070a15] border-b border-white/10 overflow-x-auto shrink-0">
           <button
             type="button"
-            onClick={() => handlePrimaryAction(selected)}
-            className={`tactile-key px-5 py-2.5 rounded-xl border-b-[3px] text-white text-sm font-bold whitespace-nowrap shrink-0 cursor-pointer ${
-              selected.status === 'ready'
-                ? 'bg-blue-700 hover:bg-blue-800 border-blue-900'
-                : 'bg-slate-800 hover:bg-slate-900 border-slate-950'
+            onClick={() => selectGame('home')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap border cursor-pointer shrink-0 ${
+              isHome
+                ? 'bg-blue-600 border-sky-300 text-white'
+                : 'bg-white/5 border-white/10 text-slate-300'
             }`}
           >
-            {selected.status === 'ready' ? 'Oyna' : 'Bilgi Al'}
+            <Gamepad2 className="w-3.5 h-3.5" />
+            <span>Ana Bölge</span>
           </button>
-        </div>
-      </header>
+          {LAUNCHER_GAMES.map((game) => {
+            const active = game.id === selectedId;
+            const isLocked = game.status === 'coming_soon';
+            return (
+              <button
+                key={game.id}
+                type="button"
+                onClick={() => selectGame(game.id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap border cursor-pointer shrink-0 ${
+                  active
+                    ? isLocked
+                      ? 'bg-orange-500 border-orange-300 text-white'
+                      : 'bg-sky-500 border-sky-300 text-white'
+                    : 'bg-white/5 border-white/10 text-slate-300'
+                }`}
+              >
+                {isLocked ? (
+                  <KeyRound className="w-3.5 h-3.5" />
+                ) : (
+                  <span className="font-mono text-[10px] opacity-80">{game.index}</span>
+                )}
+                <span>{game.title}</span>
+              </button>
+            );
+          })}
+        </nav>
 
-      {/* Main Launcher Stage */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-5 sm:px-8 py-6 sm:py-8 flex flex-col gap-8">
-        {/* Featured Selected Game Showcase */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-stretch">
-          <div className="lg:col-span-7 flex">
-            <div className="relative w-full min-h-[260px] sm:min-h-[360px] rounded-3xl overflow-hidden border border-slate-200 bg-white">
-              {COVER_MAP[selected.id] && !failedImages[selected.id] ? (
+        {/* Scrollable Content: Ana Bölge OR Selected Game Page */}
+        <div
+          ref={mainScrollRef}
+          className="flex-1 overflow-y-auto px-4 sm:px-7 py-5 sm:py-7"
+        >
+          <main className="flex flex-col gap-6 sm:gap-8 max-w-6xl w-full mx-auto pb-8">
+            {isHome ? (
+              <>
+                {/* Ana Bölge Welcome Banner */}
+                <section className="relative rounded-3xl overflow-hidden border border-white/15 bg-gradient-to-br from-[#121d3a] via-[#0e152b] to-[#0a0f1f] shadow-2xl p-6 sm:p-10">
+                  <div className="absolute -top-24 -right-24 w-72 h-72 rounded-full bg-sky-500/15 blur-3xl pointer-events-none" />
+                  <div className="absolute -bottom-24 -left-24 w-72 h-72 rounded-full bg-indigo-500/15 blur-3xl pointer-events-none" />
+                  <div className="relative z-10 flex flex-col sm:flex-row sm:items-end justify-between gap-6">
+                    <div className="max-w-2xl">
+                      <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-white/10 border border-white/15 text-xs font-extrabold text-sky-300 mb-3">
+                        <Gamepad2 className="w-3.5 h-3.5" />
+                        <span>Ana Bölge · v{LAUNCHER_VERSION}</span>
+                      </div>
+                      <h1 className="font-display text-3xl sm:text-5xl font-extrabold tracking-tight text-white leading-tight">
+                        Oyun Merkezi
+                      </h1>
+                      <p className="mt-2.5 text-sm sm:text-base text-slate-300 leading-relaxed">
+                        Tüm oyunlardan gerçek ekran görüntüleri, güncel yama notları ve hızlı başlatma tek yerde. Sol menüden istediğin oyunu seçip yükleyebilir veya oynayabilirsin.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => selectGame('sayi-arenasi')}
+                        className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-sky-500 hover:bg-sky-600 border-b-4 border-sky-800 text-sm font-extrabold text-white cursor-pointer"
+                      >
+                        <Play className="w-4 h-4 fill-current" />
+                        <span>Oyunlara Geç</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playTapSound(settings.soundEnabled);
+                          setGlobalNotesOpen(true);
+                        }}
+                        className="inline-flex items-center gap-2 px-4 py-3 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/15 text-sm font-bold text-slate-100 cursor-pointer"
+                      >
+                        <ScrollText className="w-4 h-4 text-sky-300" />
+                        <span>Yama Notları</span>
+                      </button>
+                    </div>
+                  </div>
+                </section>
+
+                {/* All Games Screenshots Showcase */}
+                <section className="rounded-3xl bg-[#111830] border border-white/10 p-5 sm:p-6 flex flex-col gap-5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <ImageIcon className="w-5 h-5 text-amber-300" />
+                      <h2 className="font-display text-xl sm:text-2xl font-extrabold text-white">
+                        Oyunlardan Ekran Görüntüleri
+                      </h2>
+                      <span className="font-mono text-xs font-bold text-slate-400 tabular-nums">
+                        ({filteredScreenshots.length})
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setGalleryFilter('all')}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer border ${
+                          galleryFilter === 'all'
+                            ? 'bg-sky-500 border-sky-300 text-white'
+                            : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                        }`}
+                      >
+                        Tümü
+                      </button>
+                      {LAUNCHER_GAMES.filter((g) => g.status === 'ready').map((game) => (
+                        <button
+                          key={game.id}
+                          type="button"
+                          onClick={() => setGalleryFilter(game.id)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer border ${
+                            galleryFilter === game.id
+                              ? 'bg-sky-500 border-sky-300 text-white'
+                              : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                          }`}
+                        >
+                          {game.title}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {filteredScreenshots.map(({ slot, game }) => (
+                      <button
+                        key={slot.id}
+                        type="button"
+                        onClick={() => setPreviewSlot({ slot, game })}
+                        className="group rounded-2xl overflow-hidden border border-white/10 bg-[#0c1224] flex flex-col text-left cursor-pointer hover:border-sky-400/50 hover:-translate-y-0.5 transition-all"
+                      >
+                        <div className="relative aspect-[16/9] w-full bg-slate-900 overflow-hidden">
+                          <img
+                            src={slot.imageSrc}
+                            alt={slot.title}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
+                          <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-slate-950/85 border border-white/15 text-[10px] font-extrabold text-sky-200">
+                            {game.title}
+                          </span>
+                        </div>
+                        <div className="p-3.5">
+                          <div className="text-sm font-extrabold text-white truncate">
+                            {slot.title}
+                          </div>
+                          <div className="text-[11px] text-slate-400 mt-0.5 line-clamp-1">
+                            {slot.caption}
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+
+                {/* Quick Jump Cards for All Games */}
+                <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  {LAUNCHER_GAMES.map((game) => {
+                    const isLocked = game.status === 'coming_soon';
+                    const isReady = Boolean(installed[game.id]);
+                    return (
+                      <button
+                        key={game.id}
+                        type="button"
+                        onClick={() => selectGame(game.id)}
+                        className="group rounded-2xl overflow-hidden border border-white/10 bg-[#111830] hover:border-white/35 text-left cursor-pointer transition-all hover:-translate-y-0.5 flex flex-col"
+                      >
+                        <div className="relative aspect-[16/9] w-full bg-slate-800 overflow-hidden">
+                          {isLocked ? (
+                            <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-orange-400 via-orange-500 to-amber-600">
+                              <KeyRound
+                                className="w-12 h-12 text-white -rotate-12 group-hover:scale-110 transition-transform"
+                                strokeWidth={2.4}
+                              />
+                            </div>
+                          ) : COVER_MAP[game.id] && !failedImages[game.id] ? (
+                            <img
+                              src={COVER_MAP[game.id]}
+                              alt={game.coverAlt}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center bg-slate-800 text-sky-400">
+                              <Gamepad2 className="w-9 h-9" />
+                            </div>
+                          )}
+                          <span
+                            className={`absolute top-2 left-2 px-2 py-0.5 rounded-md text-[10px] font-extrabold ${
+                              isLocked
+                                ? 'bg-orange-950/85 text-orange-100'
+                                : isReady
+                                ? 'bg-emerald-600/95 text-white'
+                                : 'bg-sky-600/95 text-white'
+                            }`}
+                          >
+                            {isLocked ? 'YAKINDA' : isReady ? 'YÜKLÜ' : 'YÜKLE'}
+                          </span>
+                        </div>
+                        <div className="p-3.5 flex flex-col gap-0.5">
+                          <div className="font-mono text-[10px] font-bold text-slate-400">
+                            {game.index} · {isLocked ? 'Kilitli' : game.sizeLabel}
+                          </div>
+                          <div className="font-display text-base font-extrabold text-white truncate">
+                            {game.title}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </section>
+
+                {/* Global Patch Notes inside Ana Bölge */}
+                <section className="rounded-3xl bg-[#111830] border border-white/10 p-5 sm:p-6 flex flex-col gap-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <ScrollText className="w-5 h-5 text-sky-300" />
+                      <h2 className="font-display text-xl sm:text-2xl font-extrabold text-white">
+                        Güncelleme ve Yama Notları
+                      </h2>
+                    </div>
+                    <span className="font-mono text-xs font-extrabold px-2.5 py-0.5 rounded-md bg-white/10 text-sky-300 tabular-nums">
+                      v{LAUNCHER_VERSION}
+                    </span>
+                  </div>
+                  <PatchNotesList notes={GLOBAL_PATCH_NOTES} />
+                </section>
+              </>
+            ) : (
+            <>
+            {/* 1. Selected Game Hero Banner */}
+            <section className="relative rounded-3xl overflow-hidden border border-white/15 bg-slate-900 shadow-2xl min-h-[340px] sm:min-h-[400px] flex flex-col justify-end">
+              {selected.status === 'coming_soon' ? (
+                <div className="absolute inset-0 bg-gradient-to-br from-orange-500 via-orange-600 to-amber-700 flex items-center justify-center">
+                  <div className="absolute inset-0 opacity-20 bg-[radial-gradient(circle_at_70%_30%,#fff_0%,transparent_55%)]" />
+                  <div className="relative sm:ml-64 flex items-center justify-center">
+                    <div className="w-44 h-44 sm:w-56 sm:h-56 rounded-full bg-white/15 border-4 border-white/30 flex items-center justify-center shadow-2xl">
+                      <KeyRound
+                        className="w-24 h-24 sm:w-32 sm:h-32 text-white drop-shadow-[0_10px_25px_rgba(0,0,0,0.35)] -rotate-12"
+                        strokeWidth={2.2}
+                      />
+                    </div>
+                  </div>
+                </div>
+              ) : COVER_MAP[selected.id] && !failedImages[selected.id] ? (
                 <img
                   key={selected.id}
                   src={COVER_MAP[selected.id]}
                   alt={selected.coverAlt}
                   referrerPolicy="no-referrer"
-                  onError={() =>
-                    setFailedImages((prev) => ({ ...prev, [selected.id]: true }))
-                  }
-                  className="animate-pop-in w-full h-full object-cover lg:h-full"
+                  onError={() => setFailedImages((prev) => ({ ...prev, [selected.id]: true }))}
+                  className="absolute inset-0 w-full h-full object-cover object-center"
                 />
-              ) : selected.id === 'oyun-3' ? (
-                <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-orange-400 via-orange-500 to-amber-500 select-none">
-                  <Wrench className="w-32 h-32 sm:w-40 sm:h-40 text-white drop-shadow-md -rotate-12" strokeWidth={2.2} />
-                </div>
               ) : (
-                <div className="w-full h-full flex flex-col items-center justify-center p-10 text-center bg-gradient-to-br from-blue-50 via-white to-red-50">
-                  <Gamepad2 className="w-16 h-16 text-blue-700 mb-4" />
-                  <div className="font-display text-2xl font-extrabold text-slate-900">
-                    {selected.title}
-                  </div>
-                </div>
+                <div className="absolute inset-0 bg-gradient-to-br from-blue-900 via-slate-900 to-indigo-950" />
               )}
-            </div>
-          </div>
 
-          <div className="lg:col-span-5 flex flex-col justify-between gap-6 rounded-3xl bg-white border border-slate-200 p-6 sm:p-8">
-            <div className="flex flex-col gap-4">
-              <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-500">
-                <span className="font-mono tabular-nums text-slate-700">
-                  {selected.index}.
-                </span>
-                <span aria-hidden="true">·</span>
-                <span
-                  className={
-                    selected.status === 'ready'
-                      ? 'text-emerald-700'
-                      : 'text-slate-600'
-                  }
-                >
-                  {selected.statusLabel}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span className="truncate">{selected.meta}</span>
-              </div>
+              <div className="absolute inset-0 bg-gradient-to-t from-[#070a15] via-[#070a15]/75 to-transparent sm:bg-gradient-to-r sm:from-[#070a15]/95 sm:via-[#070a15]/70 sm:to-transparent" />
 
-              <div>
-                <h1 className="font-display text-4xl sm:text-[2.75rem] font-extrabold tracking-tight text-slate-900 leading-[1.08] [text-wrap:balance]">
-                  {selected.title}
-                </h1>
-                <p className="mt-3 text-sm sm:text-base text-slate-600 leading-relaxed">
-                  {selected.summary}
-                </p>
-              </div>
-
-              <ul className="flex flex-col gap-2.5 pt-2 border-t border-slate-200 text-sm text-slate-700">
-                {selected.highlights.map((line) => (
-                  <li key={line} className="leading-snug">
-                    {line}
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="flex flex-col gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => handlePrimaryAction(selected)}
-                className={`tactile-key w-full inline-flex items-center justify-center gap-2.5 px-7 py-4 rounded-2xl border-b-4 text-white font-display text-xl font-bold cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 ${
-                  selected.status === 'ready'
-                    ? 'bg-blue-700 hover:bg-blue-800 border-blue-950 focus-visible:outline-blue-700'
-                    : 'bg-slate-800 hover:bg-slate-900 border-slate-950 focus-visible:outline-slate-800'
-                }`}
-              >
-                {selected.status === 'ready' ? (
-                  <>
-                    <Play className="w-5 h-5 fill-current" />
-                    <span>Oyunu Başlat</span>
-                  </>
-                ) : (
-                  <>
-                    <Info className="w-5 h-5" />
-                    <span>Detayları Gör</span>
-                  </>
-                )}
-              </button>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm text-slate-600">
-                <button
-                  type="button"
-                  onClick={onOpenSettings}
-                  className="inline-flex items-center gap-1.5 font-semibold hover:text-slate-900 cursor-pointer whitespace-nowrap"
-                >
-                  {settings.inputMode === 'touch' ? (
-                    <Hand className="w-4 h-4 text-blue-700" />
-                  ) : (
-                    <Keyboard className="w-4 h-4 text-blue-700" />
-                  )}
-                  <span>
-                    {settings.inputMode === 'touch'
-                      ? 'Akıllı Tahta (Dokunmatik)'
-                      : 'Fare ve Klavye'}
+              <div className="relative z-10 p-6 sm:p-10 max-w-2xl flex flex-col gap-4">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold">
+                  <span className="font-mono px-2 py-0.5 rounded-md bg-white/15 text-white">
+                    {selected.index}
                   </span>
-                </button>
-                <span className="tabular-nums text-slate-500">
-                  Son sınıf: {getGradeLabel(grade)}
-                  {scoresCount > 0 ? ` · ${scoresCount} skor` : ''}
-                </span>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Game Shelf / Library */}
-        <section
-          id="oyun-kutuphanesi"
-          className="smartboard-surface flex flex-col gap-4 border-t border-slate-200 pt-7"
-        >
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-baseline gap-3">
-              <h2 className="font-display text-2xl font-bold text-slate-900">
-                Oyunlarım
-              </h2>
-              <span className="text-sm text-slate-500 tabular-nums">
-                3 oyun hazır · v1.6.3
-              </span>
-            </div>
-
-            <button
-              type="button"
-              onClick={onToggleFullscreen}
-              className="hidden sm:inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-sm font-semibold text-slate-700 cursor-pointer whitespace-nowrap"
-            >
-              {isFullscreen ? (
-                <>
-                  <Minimize2 className="w-4 h-4" />
-                  <span>Tam Ekrandan Çık</span>
-                </>
-              ) : (
-                <>
-                  <Maximize2 className="w-4 h-4" />
-                  <span>Tam Ekran</span>
-                </>
-              )}
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {LAUNCHER_GAMES.map((game) => {
-              const active = game.id === selectedId;
-              return (
-                <button
-                  key={game.id}
-                  type="button"
-                  onClick={() => {
-                    if (active && game.status === 'ready') {
-                      playLaunchSound(settings.soundEnabled);
-                      onLaunchGame(game.id);
-                    } else if (active && game.status === 'coming_soon') {
-                      playTapSound(settings.soundEnabled);
-                      setComingSoonOpen(true);
-                    } else {
-                      playTapSound(settings.soundEnabled);
-                      setSelectedId(game.id);
-                    }
-                  }}
-                  className={`tactile-key group flex items-center gap-4 rounded-2xl p-3.5 sm:p-4 text-left cursor-pointer border-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 ${
-                    active
-                      ? 'border-blue-700 bg-white'
-                      : 'border-slate-200 bg-white/85 hover:border-slate-300 hover:bg-white'
-                  }`}
-                >
-                  <div className="w-32 sm:w-40 aspect-[16/9] rounded-xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0">
-                    {COVER_MAP[game.id] && !failedImages[game.id] ? (
-                      <img
-                        src={COVER_MAP[game.id]}
-                        alt={game.coverAlt}
-                        referrerPolicy="no-referrer"
-                        onError={() =>
-                          setFailedImages((prev) => ({ ...prev, [game.id]: true }))
-                        }
-                        className="w-full h-full object-cover"
-                      />
-                    ) : game.id === 'oyun-3' ? (
-                      <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-orange-400 via-orange-500 to-amber-500 select-none">
-                        <Wrench className="w-12 h-12 text-white drop-shadow-sm -rotate-12" strokeWidth={2.2} />
-                      </div>
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center bg-blue-50 text-blue-700">
-                        <Gamepad2 className="w-8 h-8" />
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="min-w-0 flex-1 flex flex-col gap-1">
-                    <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
-                      <span className="font-mono tabular-nums">{game.index}.</span>
-                      <span aria-hidden="true">·</span>
-                      <span
-                        className={
-                          game.status === 'ready'
-                            ? 'text-emerald-700'
-                            : 'text-slate-600'
-                        }
-                      >
-                        {game.statusLabel}
-                      </span>
-                    </div>
-                    <div className="font-display text-xl sm:text-2xl font-bold text-slate-900 truncate group-hover:text-blue-700 transition-colors">
-                      {game.title}
-                    </div>
-                    <div className="text-xs sm:text-sm text-slate-600 truncate">
-                      {game.meta}
-                    </div>
-                  </div>
-
-                  <div
-                    className={`hidden sm:flex items-center justify-center w-11 h-11 rounded-xl shrink-0 transition-colors ${
-                      active
-                        ? game.status === 'ready'
-                          ? 'bg-blue-700 text-white'
-                          : 'bg-slate-800 text-white'
-                        : 'bg-slate-100 text-slate-600 group-hover:bg-slate-200'
+                  <span
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md ${
+                      selected.status === 'coming_soon'
+                        ? 'bg-orange-400/25 text-orange-200 border border-orange-300/40'
+                        : isSelectedInstalled
+                        ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/40'
+                        : 'bg-sky-500/25 text-sky-200 border border-sky-400/40'
                     }`}
                   >
-                    <ArrowRight className="w-5 h-5" />
+                    {selected.status === 'coming_soon' ? (
+                      <KeyRound className="w-3.5 h-3.5" />
+                    ) : isSelectedInstalled ? (
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                    ) : (
+                      <Download className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {selected.status === 'coming_soon'
+                        ? selected.statusLabel
+                        : isSelectedInstalled
+                        ? 'Yüklü · Tam Sürüm'
+                        : `İndirilebilir · ${selected.sizeLabel}`}
+                    </span>
+                  </span>
+                  <span className="text-slate-300">{selected.meta}</span>
+                </div>
+
+                <div>
+                  <h1 className="font-display text-4xl sm:text-5xl font-extrabold tracking-tight text-white leading-tight drop-shadow">
+                    {selected.title}
+                  </h1>
+                  <p className="mt-2.5 text-sm sm:text-base text-slate-200/95 leading-relaxed">
+                    {selected.summary}
+                  </p>
+                </div>
+
+                {installingId === selected.id ? (
+                  <div className="pt-2 flex flex-col gap-2 max-w-sm">
+                    <div className="flex items-center justify-between text-xs font-extrabold text-sky-200">
+                      <span>Başlatıcı üzerinden yükleniyor...</span>
+                      <span className="font-mono tabular-nums">%{installPct}</span>
+                    </div>
+                    <div className="h-3 rounded-full bg-white/15 overflow-hidden border border-white/20">
+                      <div
+                        className="h-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-all duration-100"
+                        style={{ width: `${installPct}%` }}
+                      />
+                    </div>
                   </div>
-                </button>
-              );
-            })}
-          </div>
-        </section>
+                ) : (
+                  <div className="pt-2 flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => handlePrimaryAction(selected)}
+                      className={`tactile-key inline-flex items-center justify-center gap-2.5 px-8 py-4 rounded-2xl border-b-4 text-white font-display text-xl font-extrabold cursor-pointer shadow-xl ${
+                        selected.status === 'coming_soon'
+                          ? 'bg-orange-500 hover:bg-orange-600 border-orange-800'
+                          : isSelectedInstalled
+                          ? 'bg-emerald-500 hover:bg-emerald-600 border-emerald-800'
+                          : 'bg-sky-500 hover:bg-sky-600 border-sky-800'
+                      }`}
+                    >
+                      {selected.status === 'coming_soon' ? (
+                        <>
+                          <KeyRound className="w-5 h-5" />
+                          <span>Çok Yakında</span>
+                        </>
+                      ) : isSelectedInstalled ? (
+                        <>
+                          <Play className="w-5 h-5 fill-current" />
+                          <span>OYNA</span>
+                        </>
+                      ) : (
+                        <>
+                          <Download className="w-5 h-5" />
+                          <span>YÜKLE ({selected.sizeLabel})</span>
+                        </>
+                      )}
+                    </button>
 
-        {/* Mobile Quick Nav */}
-        <div className="flex md:hidden flex-wrap items-center justify-center gap-5 pt-2 text-sm font-semibold text-slate-600">
-          <button type="button" onClick={onOpenScores} className="cursor-pointer hover:text-slate-900">
-            Skorlar
-          </button>
-          <button type="button" onClick={onOpenHelp} className="cursor-pointer hover:text-slate-900">
-            Nasıl Oynanır
-          </button>
-          <button type="button" onClick={onOpenSettings} className="cursor-pointer hover:text-slate-900">
-            Ayarlar
-          </button>
+                    {selected.status === 'ready' && isSelectedInstalled && (
+                      <button
+                        type="button"
+                        onClick={() => uninstallGame(selected.id)}
+                        title="Launcher'dan kaldır"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-3 rounded-xl bg-white/10 hover:bg-rose-500/25 border border-white/15 text-xs font-bold text-slate-200 hover:text-rose-200 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                        <span className="hidden sm:inline">Kaldır</span>
+                      </button>
+                    )}
+
+                    <div className="text-xs text-slate-300/90 flex items-center gap-2">
+                      {settings.inputMode === 'touch' ? (
+                        <Hand className="w-4 h-4 text-sky-300" />
+                      ) : (
+                        <Keyboard className="w-4 h-4 text-sky-300" />
+                      )}
+                      <span>
+                        {getGradeLabel(grade)}
+                        {scoresCount > 0 ? ` · ${scoresCount} skor` : ''}
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </section>
+
+            {/* 2. About the Selected Game & Controls */}
+            <section className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+              <div className="lg:col-span-2 rounded-3xl bg-[#111830] border border-white/10 p-6 flex flex-col gap-4">
+                <div className="flex items-center gap-2">
+                  <Info className="w-5 h-5 text-sky-300" />
+                  <h2 className="font-display text-xl sm:text-2xl font-extrabold text-white">
+                    {selected.title} Hakkında
+                  </h2>
+                </div>
+                <div className="flex flex-col gap-3 text-sm sm:text-base text-slate-200/90 leading-relaxed">
+                  {selected.fullDescription.map((para) => (
+                    <p key={para}>{para}</p>
+                  ))}
+                </div>
+                <ul className="flex flex-col gap-2 pt-2 border-t border-white/10 text-xs sm:text-sm text-slate-200/95">
+                  {selected.highlights.map((line) => (
+                    <li key={line} className="flex items-start gap-2">
+                      <Sparkles className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                      <span>{line}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="rounded-3xl bg-[#111830] border border-white/10 p-6 flex flex-col gap-4">
+                <div className="flex items-center gap-2">
+                  <Keyboard className="w-5 h-5 text-emerald-300" />
+                  <h2 className="font-display text-xl font-extrabold text-white">
+                    Kontroller & Bilgi
+                  </h2>
+                </div>
+                <ul className="flex flex-col gap-2.5 text-xs sm:text-sm text-slate-200/90">
+                  {selected.controlsSummary.map((ctrl) => (
+                    <li
+                      key={ctrl}
+                      className="rounded-xl bg-[#0c1224] border border-white/10 px-3.5 py-2.5 leading-snug"
+                    >
+                      {ctrl}
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-auto pt-3 border-t border-white/10 flex flex-col gap-1.5 text-xs text-slate-400">
+                  <div className="flex items-center justify-between">
+                    <span>Boyut</span>
+                    <span className="font-mono font-bold text-slate-200">{selected.sizeLabel}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span>Sürüm</span>
+                    <span className="font-mono font-bold text-sky-300">v{LAUNCHER_VERSION}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span>Durum</span>
+                    <span className="font-bold text-emerald-300">{selected.statusLabel}</span>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* 3. Selected Game In-Game Screenshots Gallery */}
+            <section className="rounded-3xl bg-[#111830] border border-white/10 p-6 flex flex-col gap-4">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <ImageIcon className="w-5 h-5 text-amber-300" />
+                  <h2 className="font-display text-xl sm:text-2xl font-extrabold text-white">
+                    Oyun İçi Görseller
+                  </h2>
+                </div>
+                <span className="text-xs font-semibold text-slate-400">
+                  {selected.title}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {selected.scenes.map((slot) => {
+                  const imgSrc =
+                    slot.imageSrc ||
+                    (slot.useCover && !failedImages[selected.id] ? COVER_MAP[selected.id] : undefined);
+                  return (
+                    <button
+                      key={slot.id}
+                      type="button"
+                      disabled={!imgSrc}
+                      onClick={() => imgSrc && setPreviewSlot({ slot, game: selected })}
+                      className={`group rounded-2xl overflow-hidden border border-white/10 bg-[#0c1224] flex flex-col text-left transition-all ${
+                        imgSrc ? 'cursor-pointer hover:border-sky-400/50 hover:-translate-y-0.5' : 'cursor-default'
+                      }`}
+                    >
+                      <div className="relative aspect-[16/9] w-full bg-slate-900 flex items-center justify-center overflow-hidden">
+                        {imgSrc ? (
+                          <img
+                            src={imgSrc}
+                            alt={slot.title}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
+                        ) : selected.status === 'coming_soon' ? (
+                          <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-orange-500/35 to-amber-700/35">
+                            <KeyRound className="w-10 h-10 text-orange-300 -rotate-12" />
+                          </div>
+                        ) : (
+                          <div className="flex flex-col items-center justify-center gap-1.5 text-slate-500 px-3 text-center">
+                            <ImageIcon className="w-8 h-8 opacity-70" />
+                            <span className="text-[11px] font-bold">Ekran görüntüsü alanı</span>
+                          </div>
+                        )}
+                      </div>
+                      <div className="p-3.5">
+                        <div className="text-sm font-extrabold text-white truncate">{slot.title}</div>
+                        <div className="text-[11px] text-slate-400 mt-0.5">{slot.caption}</div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* 4. Selected Game Update & Patch Notes */}
+            <section className="rounded-3xl bg-[#111830] border border-white/10 p-6 flex flex-col gap-4">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <ScrollText className="w-5 h-5 text-sky-300" />
+                  <h2 className="font-display text-xl sm:text-2xl font-extrabold text-white">
+                    Güncelleme ve Yama Notları
+                  </h2>
+                </div>
+                <span className="font-mono text-xs font-extrabold px-2.5 py-0.5 rounded-md bg-white/10 text-sky-300 tabular-nums">
+                  v{LAUNCHER_VERSION}
+                </span>
+              </div>
+              <PatchNotesList notes={selected.patchNotes} />
+            </section>
+
+            {/* 5. System Requirements (at the very bottom of every game!) */}
+            <section className="rounded-3xl bg-[#111830] border border-white/10 p-6 flex flex-col gap-4">
+              <div className="flex items-center gap-2">
+                <HardDrive className="w-5 h-5 text-emerald-300" />
+                <h2 className="font-display text-xl sm:text-2xl font-extrabold text-white">
+                  Sistem Gereksinimleri
+                </h2>
+              </div>
+              <SystemRequirementsCard
+                minimum={selected.systemRequirements.minimum}
+                recommended={selected.systemRequirements.recommended}
+              />
+            </section>
+            </>
+            )}
+          </main>
         </div>
-      </main>
+      </div>
 
-      {/* Coming Soon Slot Modal (zero dead clicks) */}
-      {comingSoonOpen && (
+      {/* Screenshot Lightbox */}
+      {previewSlot && (previewSlot.slot.imageSrc || previewSlot.slot.useCover) && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
-          aria-labelledby="game2-title"
+          onClick={() => setPreviewSlot(null)}
+        >
+          <div
+            className="animate-pop-in relative w-full max-w-5xl rounded-3xl overflow-hidden bg-[#0b1020] border border-white/20 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <img
+              src={previewSlot.slot.imageSrc || COVER_MAP[previewSlot.game.id]}
+              alt={previewSlot.slot.title}
+              referrerPolicy="no-referrer"
+              className="w-full max-h-[78vh] object-contain bg-black"
+            />
+            <div className="px-5 py-3.5 flex items-center justify-between gap-4 border-t border-white/10">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-sky-500/20 text-sky-300 border border-sky-400/30 shrink-0">
+                    {previewSlot.game.title}
+                  </span>
+                  <div className="font-display text-base sm:text-lg font-extrabold text-white truncate">
+                    {previewSlot.slot.title}
+                  </div>
+                </div>
+                <div className="text-xs text-slate-400 truncate mt-0.5">{previewSlot.slot.caption}</div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {selectedId !== previewSlot.game.id && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const targetId = previewSlot.game.id;
+                      setPreviewSlot(null);
+                      selectGame(targetId);
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-xs font-extrabold text-white cursor-pointer"
+                  >
+                    Oyuna Git
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setPreviewSlot(null)}
+                  aria-label="Kapat"
+                  className="w-9 h-9 rounded-xl border border-white/15 hover:bg-white/10 flex items-center justify-center text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Global Patch Notes Modal */}
+      <PatchNotesModal
+        open={globalNotesOpen}
+        gameId="global"
+        onClose={() => setGlobalNotesOpen(false)}
+      />
+
+      {/* 4th Game Coming Soon Modal */}
+      {comingSoonOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
           onClick={() => setComingSoonOpen(false)}
         >
           <div
-            className="animate-pop-in w-full max-w-md rounded-3xl bg-white border border-slate-200 p-7 shadow-xl"
+            className="animate-pop-in w-full max-w-md rounded-3xl bg-[#111830] border-2 border-orange-400/50 p-7 shadow-2xl text-white"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-4">
-              <div>
-                <div className="text-xs font-semibold text-orange-600">
-                  03 · Bakımda
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-orange-400 to-amber-600 flex items-center justify-center shadow-lg">
+                  <KeyRound className="w-6 h-6 text-white -rotate-12" strokeWidth={2.4} />
                 </div>
-                <h2
-                  id="game2-title"
-                  className="mt-1 font-display text-2xl font-extrabold text-slate-900"
-                >
-                  Bakımda
-                </h2>
+                <div>
+                  <div className="text-xs font-extrabold text-orange-300">04 · Kilitli Oyun</div>
+                  <h2 className="font-display text-2xl font-extrabold text-white">Yeni Oyun Geliyor</h2>
+                </div>
               </div>
               <button
                 type="button"
                 onClick={() => setComingSoonOpen(false)}
                 aria-label="Kapat"
-                className="flex items-center justify-center w-10 h-10 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
+                className="w-9 h-9 rounded-xl border border-white/15 hover:bg-white/10 flex items-center justify-center cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
-
-            <p className="mt-4 text-sm text-slate-600 leading-relaxed">
-              3. oyun şu an bakımda. Hazır olduğunda burada açılacak.
+            <p className="mt-4 text-sm text-slate-300 leading-relaxed">
+              4. oyun hazırlanıyor! Açıldığında doğrudan bu başlatıcıdan tek tıkla yükleyip oynayabileceksin.
             </p>
-
             <div className="mt-6 flex justify-end">
               <button
                 type="button"
                 onClick={() => setComingSoonOpen(false)}
-                className="px-6 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold cursor-pointer"
+                className="px-6 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-extrabold cursor-pointer"
               >
                 Tamam
               </button>

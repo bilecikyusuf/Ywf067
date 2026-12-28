@@ -24,6 +24,7 @@ import {
   Box,
   ArrowUpDown,
   Gamepad2,
+  ScrollText,
 } from 'lucide-react';
 import {
   GRADE_UNITS,
@@ -72,6 +73,7 @@ import { BirimMerdiveniMode } from './components/BirimMerdiveniMode';
 import { SettingsModal } from './components/SettingsModal';
 import { HelpModal } from './components/HelpModal';
 import { ScoresModal } from './components/ScoresModal';
+import { PatchNotesModal } from './components/common/PatchNotesModal';
 import {
   TournamentModal,
   advanceTournamentWinner,
@@ -114,6 +116,7 @@ export default function App() {
   const [runKey, setRunKey] = useState(0);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [patchNotesOpen, setPatchNotesOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [scoresOpen, setScoresOpen] = useState(false);
   const [tournamentOpen, setTournamentOpen] = useState(false);
@@ -377,6 +380,13 @@ export default function App() {
               >
                 Skorlar
               </button>
+              <button
+                type="button"
+                onClick={() => setPatchNotesOpen(true)}
+                className="hover:text-blue-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Yama Notları
+              </button>
             </nav>
 
             <button
@@ -422,6 +432,15 @@ export default function App() {
                 className="flex items-center justify-center w-10 h-10 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer"
               >
                 {settings.soundEnabled ? <Volume2 className="w-4.5 h-4.5" /> : <VolumeX className="w-4.5 h-4.5 text-slate-400" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPatchNotesOpen(true)}
+                aria-label="Yama Notları"
+                title="Güncelleme ve Yama Notları"
+                className="flex items-center justify-center w-10 h-10 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-sky-700 cursor-pointer"
+              >
+                <ScrollText className="w-4.5 h-4.5" />
               </button>
               <button
                 type="button"
@@ -1160,6 +1179,11 @@ export default function App() {
         onPlayMatch={handlePlayTourMatch}
         onReset={() => setTournament(null)}
         onClose={() => setTournamentOpen(false)}
+      />
+      <PatchNotesModal
+        open={patchNotesOpen}
+        gameId="sayi-arenasi"
+        onClose={() => setPatchNotesOpen(false)}
       />
       <OfflineIndicator />
     </div>

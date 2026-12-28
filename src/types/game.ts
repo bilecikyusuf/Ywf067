@@ -53,6 +53,7 @@ export interface GameSettings {
   showFeedbackText: boolean;
   teamBlueName: string;
   teamRedName: string;
+  mouseSensitivity?: number;
 }
 
 export interface QuestionOption {

@@ -174,6 +174,7 @@ export function BuzzerArena({ grade, topic, selectedUnits, difficulty, settings,
   useEffect(() => {
     if (settings.inputMode !== 'desktop' || isPaused) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (typeof e.key !== 'string') return;
       const k = e.key.toLowerCase();
       if (!activeTeam) {
         if (k === 'a') {

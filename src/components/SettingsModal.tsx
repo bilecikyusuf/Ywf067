@@ -293,6 +293,51 @@ export function SettingsModal({ open, settings, onChange, onClose }: SettingsMod
             </button>
           </div>
 
+          {/* 5b. MOUSE / CAMERA SENSITIVITY */}
+          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="text-sm font-bold text-slate-900">Fare &amp; Kamera Hassasiyeti</div>
+                <div className="text-xs text-slate-600">
+                  1. Şahıs (fare kilitli) ve 3. Şahıs kamera dönüş hızı.
+                </div>
+              </div>
+              <span className="font-mono text-sm font-extrabold text-indigo-700 tabular-nums">
+                {(settings.mouseSensitivity ?? 1).toFixed(1)}x
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0.2}
+              max={3.0}
+              step={0.1}
+              value={settings.mouseSensitivity ?? 1}
+              onChange={(e) => onChange({ ...settings, mouseSensitivity: Number(e.target.value) })}
+              className="w-full accent-indigo-600 cursor-pointer"
+            />
+            <div className="grid grid-cols-4 gap-1.5">
+              {[
+                { label: 'Yavaş', val: 0.5 },
+                { label: 'Normal', val: 1.0 },
+                { label: 'Hızlı', val: 1.8 },
+                { label: 'Pro', val: 2.6 },
+              ].map((p) => (
+                <button
+                  key={p.val}
+                  type="button"
+                  onClick={() => update({ mouseSensitivity: p.val })}
+                  className={`py-1.5 rounded-lg text-xs font-bold cursor-pointer border ${
+                    Math.abs((settings.mouseSensitivity ?? 1) - p.val) < 0.08
+                      ? 'bg-indigo-600 border-indigo-700 text-white'
+                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* 6. SAYI KRALLIĞI SAVE RESET */}
           <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 flex flex-col gap-2.5">
             <div className="flex flex-wrap items-center justify-between gap-3">

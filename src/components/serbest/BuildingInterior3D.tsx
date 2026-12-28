@@ -600,7 +600,7 @@ export function BuildingInterior3D({
     // Keyboard & Tap-to-Walk
     const keys = new Set<string>();
     const onKeyDown = (e: KeyboardEvent) => {
-      if (pausedRef.current) return;
+      if (pausedRef.current || typeof e.key !== 'string') return;
       const k = e.key.toLowerCase();
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) {
         e.preventDefault();
@@ -608,7 +608,10 @@ export function BuildingInterior3D({
         else keys.add(k);
       }
     };
-    const onKeyUp = (e: KeyboardEvent) => keys.delete(e.key.toLowerCase());
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (typeof e.key !== 'string') return;
+      keys.delete(e.key.toLowerCase());
+    };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
 

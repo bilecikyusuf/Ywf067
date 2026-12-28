@@ -8,6 +8,10 @@ import {
   pickTrueFalseFromMegaBank,
   wasPromptRecentlyUsed,
 } from '../data/megaQuestionBank';
+import {
+  generateInfiniteQuestion,
+  generateInfiniteTrueFalse,
+} from '../data/infiniteQuestionEngine';
 
 let qSeq = 0;
 function nextId(prefix = 'ag'): string {
@@ -520,12 +524,26 @@ export function generateGradeQuestion(
   requireKeypad = false,
   legacyTopic: MathTopic = 'mixed'
 ): MathQuestion {
-  // Blend ~60% from the curated 1200+ Mega Question Bank when units aren't narrowly restricted
+  // Pull from 100,000+ unique combinatorial question space per grade with 8,000-prompt anti-repeat Set!
   const usingAllUnits =
     !selectedUnits || selectedUnits.length === 0 || selectedUnits.length >= GRADE_UNITS[grade].length;
-  if (usingAllUnits && Math.random() < 0.6) {
-    const bankQ = pickFromMegaBank(grade, difficulty, requireKeypad);
-    if (bankQ) return bankQ;
+  if (usingAllUnits) {
+    const roll = Math.random();
+    // 72% from 100,000+ infinite combinatorial engine (virtually zero repeats!)
+    if (roll < 0.72) {
+      for (let attempt = 0; attempt < 16; attempt += 1) {
+        const cand = generateInfiniteQuestion(grade, difficulty, requireKeypad);
+        if (!wasPromptRecentlyUsed(cand.prompt) || attempt === 15) {
+          markPromptUsed(cand.prompt);
+          return cand;
+        }
+      }
+    }
+    // 15% from curated mega bank (fresh-only so old bank prompts never repeat)
+    if (roll < 0.87) {
+      const bankQ = pickFromMegaBank(grade, difficulty, requireKeypad);
+      if (bankQ) return bankQ;
+    }
   }
 
   // Grade 7 delegates to rich existing mathGenerator with anti-repeat check
@@ -538,13 +556,13 @@ export function generateGradeQuestion(
       u5: 'muldiv',
       u6: 'equations',
     };
-    for (let attempt = 0; attempt < 8; attempt += 1) {
+    for (let attempt = 0; attempt < 16; attempt += 1) {
       const chosenTopic =
         selectedUnits && selectedUnits.length > 0
           ? mapUnitToTopic[pickUnit(7, selectedUnits)] ?? 'mixed'
           : legacyTopic;
       const cand = genLegacyQuestion(chosenTopic, difficulty, requireKeypad, 7);
-      if (!wasPromptRecentlyUsed(cand.prompt) || attempt === 7) {
+      if (!wasPromptRecentlyUsed(cand.prompt) || attempt === 15) {
         markPromptUsed(cand.prompt);
         return cand;
       }
@@ -552,25 +570,22 @@ export function generateGradeQuestion(
   }
 
   let q: MathQuestion | null = null;
-  for (let attempt = 0; attempt < 10; attempt += 1) {
+  for (let attempt = 0; attempt < 16; attempt += 1) {
     const unit = pickUnit(grade, selectedUnits);
     let cand: MathQuestion;
-    if (grade === 0) cand = genPreschool(unit, difficulty);
+    if (attempt >= 6) {
+      cand = generateInfiniteQuestion(grade, difficulty, requireKeypad);
+    } else if (grade === 0) cand = genPreschool(unit, difficulty);
     else if (grade <= 4) cand = genPrimary(grade, unit, difficulty);
     else if (grade <= 8) cand = genMiddle(grade, unit, difficulty);
     else cand = genHigh(grade, unit, difficulty);
 
     if (requireKeypad && !cand.keypadCompatible) {
-      const maxN = grade === 0 ? 10 : grade <= 4 ? 25 : grade <= 8 ? 15 : 12;
-      const a = randInt(2, maxN);
-      const b = randInt(2, grade === 0 ? 5 : 9);
-      cand = grade === 0
-        ? buildNumQ(`${a} + ${b} = ?`, a + b, 'arithmetic', undefined, 0, 3)
-        : buildNumQ(`${a} × ${b} = ?`, a * b, 'muldiv', undefined, 0, 6);
+      cand = generateInfiniteQuestion(grade, difficulty, true);
     }
 
     q = cand;
-    if (!wasPromptRecentlyUsed(cand.prompt) || attempt === 9) {
+    if (!wasPromptRecentlyUsed(cand.prompt) || attempt === 15) {
       markPromptUsed(cand.prompt);
       break;
     }
@@ -586,7 +601,16 @@ export function generateGradeTrueFalse(
 ): TrueFalseQuestion {
   const usingAllUnits =
     !selectedUnits || selectedUnits.length === 0 || selectedUnits.length >= GRADE_UNITS[grade].length;
-  if (usingAllUnits && Math.random() < 0.62) {
+  if (usingAllUnits) {
+    if (Math.random() < 0.72) {
+      for (let attempt = 0; attempt < 14; attempt += 1) {
+        const tf = generateInfiniteTrueFalse(grade, difficulty);
+        if (!wasPromptRecentlyUsed(`tf:${tf.statement}`) || attempt === 13) {
+          markPromptUsed(`tf:${tf.statement}`);
+          return tf;
+        }
+      }
+    }
     const bankTf = pickTrueFalseFromMegaBank(grade, difficulty);
     if (bankTf) return bankTf;
   }

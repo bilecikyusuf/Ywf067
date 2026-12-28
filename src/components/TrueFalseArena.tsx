@@ -139,6 +139,7 @@ export function TrueFalseArena({ grade, topic, selectedUnits, difficulty, settin
   useEffect(() => {
     if (settings.inputMode !== 'desktop' || isPaused) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (typeof e.key !== 'string') return;
       const k = e.key.toLowerCase();
       if (k === 'arrowleft' || k === 'a') {
         e.preventDefault();

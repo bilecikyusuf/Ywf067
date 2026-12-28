@@ -1061,13 +1061,13 @@ export function DistrictsModal({
   onClose: () => void;
 }) {
   const [msg, setMsg] = useState<string | null>(null);
-  const count = save.unlockedDistrict + 2;
+  const count = Math.max(30, save.unlockedDistrict + 2);
   const list = Array.from({ length: count }, (_, i) => getDistrictDef(i + 1));
 
   return (
     <ModalShell
-      title="Sonsuz Şehir Bölgeleri"
-      subtitle={`Açık bölge: ${save.unlockedDistrict} · Altın: ${save.coins} · EPS: ${save.eps}`}
+      title="30 Bölge · Açık Dünya Haritası"
+      subtitle={`Açık bölge: ${save.unlockedDistrict} / 30+ · Altın: ${save.coins} · EPS: ${save.eps}`}
       icon={<MapPin className="w-6 h-6" />}
       accentClass="bg-teal-600"
       maxWidth="max-w-2xl"

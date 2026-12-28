@@ -24,7 +24,7 @@ export function FpsCounter({ className = '' }: FpsCounterProps) {
 
       const elapsed = now - lastSample;
       if (elapsed >= 350) {
-        const fps = Math.max(1, Math.min(240, Math.round((frames * 1000) / elapsed)));
+        const fps = Math.max(1, Math.round((frames * 1000) / elapsed));
         const avgMs = Math.round(frameMsAcc / frames);
 
         if (valueRef.current) {

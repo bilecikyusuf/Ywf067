@@ -194,6 +194,7 @@ export function CardTfArena({
     if (settings.inputMode !== 'desktop' || isPaused) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (activeCardIdx !== null) {
+        if (typeof e.key !== 'string') return;
         const k = e.key.toLowerCase();
         if (k === 'arrowleft' || k === 'a') {
           e.preventDefault();

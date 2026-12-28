@@ -8,6 +8,7 @@ import {
   Coins,
   Crown,
   DoorOpen,
+  Eye,
   Feather,
   Flame,
   Hammer,
@@ -26,16 +27,19 @@ import {
   Zap,
 } from 'lucide-react';
 import { FpsCounter } from '../common/FpsCounter';
+import { PatchNotesModal } from '../common/PatchNotesModal';
 import {
   buildButterfly3D,
   buildCloud3D,
   buildCritter3D,
   buildHero3D,
+  buildPet3D,
   createGroundTexture,
   setFastMaterialsMode,
   type CritterKind,
 } from '../rpg/world3d/builders';
 import { createDefaultHero, loadRpgHero } from '../../utils/rpgStorage';
+import { PETS, computeHeroStats } from '../../types/rpg';
 import {
   playBlockBreakSound,
   playBlockPlaceSound,
@@ -294,6 +298,8 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
   const [selectedColor, setSelectedColor] = useState<string>(BLOCK_PALETTE[0].hex);
   const [timeMode, setTimeMode] = useState<TimeMode>('day');
   const [fastMode, setFastMode] = useState(true);
+  const [camMode, setCamMode] = useState<'tps' | 'fps' | 'top'>('tps');
+  const [pointerLocked, setPointerLocked] = useState(false);
   const [inCar, setInCar] = useState(false);
   const [flyMode, setFlyMode] = useState(false);
   const [speedMult, setSpeedMult] = useState<1 | 2 | 4 | 8>(1);
@@ -305,7 +311,7 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
 
   // Active modals
   const [activeModal, setActiveModal] = useState<
-    null | 'online' | 'account' | 'wardrobe' | 'quests' | 'garage' | 'districts' | 'admin'
+    null | 'online' | 'account' | 'wardrobe' | 'quests' | 'garage' | 'districts' | 'admin' | 'patchNotes'
   >(null);
   const [interiorBuilding, setInteriorBuilding] = useState<BuildingKind | null>(null);
   const [quizState, setQuizState] = useState<
@@ -355,9 +361,18 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
   const timeModeRef = useRef<TimeMode>(timeMode);
   const inCarRef = useRef<boolean>(inCar);
   const flyModeRef = useRef<boolean>(flyMode);
+  const camModeRef = useRef<'tps' | 'fps' | 'top'>(camMode);
+  const mouseSensRef = useRef<number>(settings.mouseSensitivity ?? 1);
   const speedMultRef = useRef<1 | 2 | 4 | 8>(speedMult);
   const noclipRef = useRef<boolean>(noclip);
   const isAdminRef = useRef<boolean>(false);
+  camModeRef.current = camMode;
+  mouseSensRef.current = settings.mouseSensitivity ?? 1;
+  const heroPetStats = useMemo(() => computeHeroStats(heroSnap), [heroSnap]);
+  const equippedPetDef = useMemo(
+    () => (heroSnap.equippedPet ? PETS.find((p) => p.id === heroSnap.equippedPet) ?? null : null),
+    [heroSnap.equippedPet]
+  );
   const flyVertBtnRef = useRef<number>(0);
   const carSpeedRef = useRef<number>(activeCar.speed);
   const joyVecRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -392,8 +407,19 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
   onlinePlaceBlockRef.current = online.placeRemoteBlock;
   onlineRemoveBlockRef.current = online.removeRemoteBlock;
   effectiveAvatarRef.current = effectiveAvatar;
-  pausedRef.current = Boolean(activeModal || interiorBuilding || quizState);
+  const anyOverlayOpen = Boolean(activeModal || interiorBuilding || quizState);
+  pausedRef.current = anyOverlayOpen;
   soundEnabledRef.current = settings.soundEnabled;
+
+  useEffect(() => {
+    if ((camMode !== 'fps' || anyOverlayOpen) && typeof document !== 'undefined' && document.pointerLockElement) {
+      try {
+        document.exitPointerLock?.();
+      } catch {
+        // ignore
+      }
+    }
+  }, [camMode, anyOverlayOpen]);
 
   const flashToast = (msg: string) => {
     setToast(msg);
@@ -530,9 +556,9 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#7dd3fc');
-    scene.fog = new THREE.FogExp2('#bae6fd', 0.0068);
+    scene.fog = new THREE.FogExp2('#bae6fd', 0.0042);
 
-    const camera = new THREE.PerspectiveCamera(48, viewportW / viewportH, 0.2, 260);
+    const camera = new THREE.PerspectiveCamera(48, viewportW / viewportH, 0.2, 560);
     camera.position.set(0, 12.5, 22);
 
     const hemi = new THREE.HemisphereLight('#e0f2fe', '#4ade80', 1.15);
@@ -569,7 +595,7 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
     scene.add(stars);
 
     // Surrounding Animated OCEAN (Deniz)!
-    const oceanGeo = new THREE.PlaneGeometry(420, 420, 22, 22);
+    const oceanGeo = new THREE.PlaneGeometry(660, 660, 24, 24);
     const oceanMat = new THREE.MeshLambertMaterial({
       color: '#0284c7',
       emissive: '#0369a1',
@@ -660,7 +686,7 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
       phase: number;
     }[] = [];
 
-    const maxVisible = Math.min(serbest.data.unlockedDistrict, 12);
+    const maxVisible = Math.min(serbest.data.unlockedDistrict, 30);
     for (let idx = 1; idx <= maxVisible; idx += 1) {
       const dist = getDistrictDef(idx);
       if (idx >= 2) {
@@ -881,14 +907,22 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
     heroRig.group.position.copy(playerPos);
     scene.add(heroRig.group);
 
+    // Equipped 3D Pet Companion following player (grants Hız + Can + Vurma bonuses!)
+    const petRig = equippedPetDef ? buildPet3D(equippedPetDef.kind) : null;
+    const petPos = new THREE.Vector3(playerPos.x - 1.2, 0.35, playerPos.z - 1.2);
+    if (petRig) {
+      petRig.group.position.copy(petPos);
+      scene.add(petRig.group);
+    }
+
     // Drivable Car Rig!
     const carBuilt = buildCar3D(activeCar.color, activeCar.accent, activeCar.isHover, activeCar.isPolice);
     carBuilt.group.visible = inCarRef.current;
     scene.add(carBuilt.group);
 
     teleportRef.current = (tx: number, tz: number, ty?: number) => {
-      const nextY = typeof ty === 'number' && Number.isFinite(ty) ? THREE.MathUtils.clamp(ty, 0, 65) : 0.1;
-      playerPos.set(THREE.MathUtils.clamp(tx, -175, 175), nextY, THREE.MathUtils.clamp(tz, -175, 175));
+      const nextY = typeof ty === 'number' && Number.isFinite(ty) ? THREE.MathUtils.clamp(ty, 0, 85) : 0.1;
+      playerPos.set(THREE.MathUtils.clamp(tx, -255, 255), nextY, THREE.MathUtils.clamp(tz, -255, 255));
       playerVy = 0;
       spawnBurst(playerPos.x, Math.max(0.5, playerPos.y + 0.5), playerPos.z, '#38bdf8', 10);
     };
@@ -905,12 +939,18 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
     // Keyboard input
     const keys = new Set<string>();
     const onKeyDown = (e: KeyboardEvent) => {
+      if (typeof e.key !== 'string') return;
       const target = e.target as HTMLElement | null;
       const inInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA');
       const k = e.key.toLowerCase();
       if (!inInput && k === 'g' && isAdminRef.current) {
         e.preventDefault();
         setActiveModal((cur) => (cur === 'admin' ? null : 'admin'));
+        return;
+      }
+      if (!inInput && k === 'v') {
+        e.preventDefault();
+        setCamMode((cur) => (cur === 'tps' ? 'fps' : cur === 'fps' ? 'top' : 'tps'));
         return;
       }
       if (pausedRef.current || inInput) return;
@@ -921,6 +961,7 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
       } else if (k === 'shift') sprintRef.current = true;
     };
     const onKeyUp = (e: KeyboardEvent) => {
+      if (typeof e.key !== 'string') return;
       const k = e.key.toLowerCase();
       keys.delete(k);
       if (k === 'shift') sprintRef.current = false;
@@ -928,13 +969,74 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
 
-    // Pointer interaction (Place / Remove blocks or walk tap)
+    // Camera orbit & zoom state (drag to look around, scroll wheel to zoom, tap to walk/build)
+    let camYaw = 0;
+    let camPitch = 0.52;
+    let camDistScale = 1.0;
+    let dragging = false;
+    let dragMoved = false;
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let lastDragX = 0;
+    let lastDragY = 0;
+
+    // Pointer Lock & mouse-look for FPS mode
+    const onPointerLockChange = () => {
+      setPointerLocked(document.pointerLockElement === renderer.domElement);
+    };
+    document.addEventListener('pointerlockchange', onPointerLockChange);
+    const onLockedMouseMove = (e: MouseEvent) => {
+      if (pausedRef.current || camModeRef.current !== 'fps') return;
+      if (document.pointerLockElement !== renderer.domElement) return;
+      const sens = 0.0028 * mouseSensRef.current;
+      camYaw -= e.movementX * sens;
+      camPitch = THREE.MathUtils.clamp(camPitch + e.movementY * sens, -0.62, 0.72);
+    };
+    document.addEventListener('mousemove', onLockedMouseMove);
+
+    // Pointer interaction (Drag to orbit OR Place / Remove blocks / walk tap)
     const raycaster = new THREE.Raycaster();
     const ndc = new THREE.Vector2();
     const walkTarget = new THREE.Vector2(0, 4);
     let hasWalkTarget = false;
     const onPointerDown = (e: PointerEvent) => {
       if (pausedRef.current) return;
+      if (camModeRef.current === 'fps' && document.pointerLockElement !== renderer.domElement) {
+        try {
+          const maybePromise = renderer.domElement.requestPointerLock?.() as unknown as Promise<void> | undefined;
+          if (maybePromise && typeof maybePromise.catch === 'function') maybePromise.catch(() => {});
+        } catch {
+          // graceful drag-look fallback
+        }
+      }
+      dragging = true;
+      dragMoved = false;
+      dragStartX = e.clientX;
+      dragStartY = e.clientY;
+      lastDragX = e.clientX;
+      lastDragY = e.clientY;
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      if (!dragging || pausedRef.current || document.pointerLockElement === renderer.domElement) return;
+      const dx = e.clientX - lastDragX;
+      const dy = e.clientY - lastDragY;
+      lastDragX = e.clientX;
+      lastDragY = e.clientY;
+      if (!dragMoved && Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY) > 6) {
+        dragMoved = true;
+      }
+      if (dragMoved) {
+        const sens = (camModeRef.current === 'fps' ? 0.0052 : 0.0068) * mouseSensRef.current;
+        camYaw -= dx * sens;
+        const minP = camModeRef.current === 'fps' ? -0.62 : 0.14;
+        const maxP = camModeRef.current === 'fps' ? 0.72 : 1.32;
+        camPitch = THREE.MathUtils.clamp(camPitch + dy * sens, minP, maxP);
+      }
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      const wasDrag = dragMoved;
+      dragging = false;
+      if (wasDrag || pausedRef.current || document.pointerLockElement === renderer.domElement) return;
       const rect = renderer.domElement.getBoundingClientRect();
       ndc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       ndc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
@@ -986,7 +1088,14 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
         hasWalkTarget = true;
       }
     };
+    const onWheel = (e: WheelEvent) => {
+      if (pausedRef.current) return;
+      camDistScale = THREE.MathUtils.clamp(camDistScale + e.deltaY * 0.0011, 0.45, 2.5);
+    };
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    renderer.domElement.addEventListener('wheel', onWheel, { passive: true });
 
     const onResize = () => {
       viewportW = container.clientWidth || window.innerWidth;
@@ -1094,15 +1203,70 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
       carBuilt.group.visible = ridingCar;
 
       if (isMoving) {
-        const nx = vx / Math.max(1, len);
-        const nz = vz / Math.max(1, len);
+        // Camera-relative movement direction so dragging camera feels natural!
+        const rawX = vx / Math.max(1, len);
+        const rawZ = vz / Math.max(1, len);
+        const useCamRel = !hasWalkTarget;
+        const cosY = Math.cos(camYaw);
+        const sinY = Math.sin(camYaw);
+        const nx = useCamRel ? rawX * cosY + rawZ * sinY : rawX;
+        const nz = useCamRel ? -rawX * sinY + rawZ * cosY : rawZ;
         const baseSpd = ridingCar ? carSpeedRef.current : isFlying ? 11.5 : 7.8;
-        const spd = (sprintRef.current ? baseSpd * 1.38 : baseSpd) * adminSpeed;
-        const maxBound = isFlying || isNoclip ? 175 : serbest.data.unlockedDistrict > 1 ? 160 : ISLAND_RADIUS + 4;
+        const petSpdBoost = 1 + heroPetStats.speedPct / 100;
+        const spd = (sprintRef.current ? baseSpd * 1.38 : baseSpd) * adminSpeed * petSpdBoost;
+        const maxBound = isFlying || isNoclip ? 260 : serbest.data.unlockedDistrict > 1 ? 250 : ISLAND_RADIUS + 4;
         const nextX = THREE.MathUtils.clamp(playerPos.x + nx * spd * dt, -maxBound, maxBound);
         const nextZ = THREE.MathUtils.clamp(playerPos.z + nz * spd * dt, -maxBound, maxBound);
-        playerPos.x = nextX;
-        playerPos.z = nextZ;
+
+        const isBlockedAt = (x: number, y: number, z: number) => {
+          const r = 0.32;
+          for (const b of blocksRef.current) {
+            if (Math.abs(x - b.x) < 0.5 + r && Math.abs(z - b.z) < 0.5 + r) {
+              if (b.y + 1 > y + 0.05 && b.y < y + 1.45) return true;
+            }
+          }
+          return false;
+        };
+        const getSupportHeight = (x: number, footY: number, z: number, stepUp: number) => {
+          let best = 0;
+          const r = 0.38;
+          for (const b of blocksRef.current) {
+            if (Math.abs(x - b.x) < 0.5 + r && Math.abs(z - b.z) < 0.5 + r) {
+              const top = b.y + 1;
+              if (top <= footY + stepUp && top > best && !isBlockedAt(x, top, z)) {
+                best = top;
+              }
+            }
+          }
+          return best;
+        };
+
+        if (isNoclip || isFlying) {
+          playerPos.x = nextX;
+          playerPos.z = nextZ;
+        } else {
+          const stepAllowance = Math.abs(playerVy) < 0.05 ? 1.05 : 0.32;
+          const nextSupport = getSupportHeight(nextX, playerPos.y, nextZ, stepAllowance);
+          if (!isBlockedAt(nextX, Math.max(playerPos.y, nextSupport), nextZ)) {
+            playerPos.x = nextX;
+            playerPos.z = nextZ;
+            if (nextSupport > playerPos.y && Math.abs(playerVy) < 0.05) {
+              playerPos.y = nextSupport;
+            }
+          } else {
+            // Slide smoothly along X or Z axis against tall block walls
+            const sxSupport = getSupportHeight(nextX, playerPos.y, playerPos.z, stepAllowance);
+            if (!isBlockedAt(nextX, Math.max(playerPos.y, sxSupport), playerPos.z)) {
+              playerPos.x = nextX;
+              if (sxSupport > playerPos.y && Math.abs(playerVy) < 0.05) playerPos.y = sxSupport;
+            }
+            const szSupport = getSupportHeight(playerPos.x, playerPos.y, nextZ, stepAllowance);
+            if (!isBlockedAt(playerPos.x, Math.max(playerPos.y, szSupport), nextZ)) {
+              playerPos.z = nextZ;
+              if (szSupport > playerPos.y && Math.abs(playerVy) < 0.05) playerPos.y = szSupport;
+            }
+          }
+        }
 
         const targetYaw = Math.atan2(nx, nz);
         let diff = targetYaw - playerFacing;
@@ -1124,6 +1288,36 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
         }
       }
 
+      // Compute block/ground surface directly beneath the player
+      const currentGroundY = (() => {
+        if (isNoclip) return 0;
+        let best = 0;
+        const r = 0.38;
+        const stepUp = Math.abs(playerVy) < 0.05 ? 1.05 : 0.32;
+        for (const b of blocksRef.current) {
+          if (Math.abs(playerPos.x - b.x) < 0.5 + r && Math.abs(playerPos.z - b.z) < 0.5 + r) {
+            const top = b.y + 1;
+            if (top <= playerPos.y + stepUp && top > best) {
+              // Ignore buried blocks inside a vertical column
+              let blockedAbove = false;
+              for (const b2 of blocksRef.current) {
+                if (
+                  Math.abs(playerPos.x - b2.x) < 0.5 + 0.32 &&
+                  Math.abs(playerPos.z - b2.z) < 0.5 + 0.32 &&
+                  b2.y + 1 > top + 0.05 &&
+                  b2.y < top + 1.45
+                ) {
+                  blockedAbove = true;
+                  break;
+                }
+              }
+              if (!blockedAbove) best = top;
+            }
+          }
+        }
+        return best;
+      })();
+
       // Jump / Founder Fly Physics
       if (isFlying) {
         let vyDir = flyVertBtnRef.current;
@@ -1141,19 +1335,22 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
         }
         jumpQueuedRef.current = false;
       } else {
-        if (jumpQueuedRef.current && playerPos.y <= 0.02) {
-          playerVy = ridingCar ? 9.2 : 9.0;
+        if (jumpQueuedRef.current && playerPos.y <= currentGroundY + 0.08) {
+          playerVy = ridingCar ? 9.6 : 9.4;
           playJumpSound(soundEnabledRef.current);
-          spawnBurst(playerPos.x, 0.2, playerPos.z, '#ffffff', 5);
+          spawnBurst(playerPos.x, currentGroundY + 0.2, playerPos.z, '#ffffff', 5);
         }
         jumpQueuedRef.current = false;
-        if (playerPos.y > 0 || playerVy > 0) {
+        if (playerPos.y > currentGroundY || playerVy > 0) {
           playerPos.y += playerVy * dt;
           playerVy -= 22 * dt;
-          if (playerPos.y <= 0) {
-            playerPos.y = 0;
+          if (playerPos.y <= currentGroundY) {
+            playerPos.y = currentGroundY;
             playerVy = 0;
           }
+        } else if (playerPos.y < currentGroundY) {
+          playerPos.y = currentGroundY;
+          playerVy = 0;
         }
       }
 
@@ -1161,6 +1358,21 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
       heroRig.group.rotation.y = playerFacing;
       carBuilt.group.position.copy(playerPos);
       carBuilt.group.rotation.y = playerFacing;
+
+      if (petRig) {
+        const px = playerPos.x - Math.sin(playerFacing) * 1.5 - Math.cos(playerFacing) * 1.05;
+        const pz = playerPos.z - Math.cos(playerFacing) * 1.5 + Math.sin(playerFacing) * 1.05;
+        petPos.x = THREE.MathUtils.damp(petPos.x, px, 6.2, dt);
+        petPos.z = THREE.MathUtils.damp(petPos.z, pz, 6.2, dt);
+        petPos.y = THREE.MathUtils.damp(petPos.y, playerPos.y + 0.15, 6.0, dt);
+        petRig.group.position.set(petPos.x, petPos.y + Math.sin(elapsed * 4.5) * 0.16, petPos.z);
+        petRig.group.rotation.y = playerFacing;
+        if (petRig.leftWing && petRig.rightWing) {
+          const flap = Math.sin(elapsed * 10) * 0.45;
+          petRig.leftWing.rotation.z = flap;
+          petRig.rightWing.rotation.z = -flap;
+        }
+      }
 
       onlineSyncRef.current(playerPos.x, playerPos.y, playerPos.z, playerFacing, effectiveAvatarRef.current.worldId);
 
@@ -1304,15 +1516,44 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
         if (c.group.position.x > 46) c.group.position.x = -46;
       }
 
-      // Smooth Follow Camera
-      const camZoom = ridingCar ? 19.5 : isFlying ? 19.0 : 16.0;
-      const camY = (ridingCar ? 12.6 : 11.2) + playerPos.y * (isFlying ? 0.95 : 0.4);
-      targetCam.set(playerPos.x * 0.96, camY, playerPos.z * 0.96 + camZoom);
-      camera.position.lerp(targetCam, Math.min(1, dt * (isFlying ? 6.5 : 4.5)));
-      curLook.x = THREE.MathUtils.damp(curLook.x, playerPos.x, 6.0, dt);
-      curLook.y = THREE.MathUtils.damp(curLook.y, 1.2 + playerPos.y * (isFlying ? 0.92 : 0.4), 6.0, dt);
-      curLook.z = THREE.MathUtils.damp(curLook.z, playerPos.z, 6.0, dt);
-      camera.lookAt(curLook);
+      // Smooth 3-Mode Camera (TPS Orbit · FPS Göz Bakışı · Kuş Bakışı)
+      const viewMode = camModeRef.current;
+      heroRig.group.visible = viewMode !== 'fps';
+      if (viewMode === 'fps') {
+        const eyeY = playerPos.y + (ridingCar ? 2.15 : 1.75);
+        camera.position.set(playerPos.x, eyeY, playerPos.z);
+        const lookDist = 12;
+        const lx = playerPos.x - Math.sin(camYaw) * Math.cos(camPitch) * lookDist;
+        const ly = eyeY - Math.sin(camPitch) * lookDist;
+        const lz = playerPos.z - Math.cos(camYaw) * Math.cos(camPitch) * lookDist;
+        camera.lookAt(lx, ly, lz);
+      } else if (viewMode === 'top') {
+        const topDist = (ridingCar ? 38 : 32) * camDistScale;
+        targetCam.set(
+          playerPos.x + Math.sin(camYaw) * 10,
+          topDist + playerPos.y * 0.85,
+          playerPos.z + Math.cos(camYaw) * 10
+        );
+        camera.position.lerp(targetCam, Math.min(1, dt * 6));
+        curLook.x = THREE.MathUtils.damp(curLook.x, playerPos.x, 7.0, dt);
+        curLook.y = THREE.MathUtils.damp(curLook.y, playerPos.y + 0.8, 7.0, dt);
+        curLook.z = THREE.MathUtils.damp(curLook.z, playerPos.z, 7.0, dt);
+        camera.lookAt(curLook);
+      } else {
+        const baseDist = (ridingCar ? 21 : isFlying ? 20.5 : 17.5) * camDistScale;
+        const horiz = Math.cos(camPitch) * baseDist;
+        const vert = Math.sin(camPitch) * baseDist;
+        targetCam.set(
+          playerPos.x + Math.sin(camYaw) * horiz,
+          playerPos.y + Math.max(2.2, vert) + (ridingCar ? 1.2 : 0.8),
+          playerPos.z + Math.cos(camYaw) * horiz
+        );
+        camera.position.lerp(targetCam, Math.min(1, dt * (isFlying ? 7.5 : 6.0)));
+        curLook.x = THREE.MathUtils.damp(curLook.x, playerPos.x, 7.0, dt);
+        curLook.y = THREE.MathUtils.damp(curLook.y, 1.3 + playerPos.y * (isFlying ? 0.92 : 0.55), 7.0, dt);
+        curLook.z = THREE.MathUtils.damp(curLook.z, playerPos.z, 7.0, dt);
+        camera.lookAt(curLook);
+      }
 
       renderer.render(scene, camera);
 
@@ -1341,6 +1582,11 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('resize', onResize);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      renderer.domElement.removeEventListener('wheel', onWheel);
+      document.removeEventListener('pointerlockchange', onPointerLockChange);
+      document.removeEventListener('mousemove', onLockedMouseMove);
       groundTex.dispose();
       sharedBlockGeo.dispose();
       partGeo.dispose();
@@ -1478,6 +1724,16 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
             <span className="hidden sm:inline">{serbest.data.unlockedDistrict}</span>
           </button>
 
+          <button
+            type="button"
+            onClick={() => setActiveModal('patchNotes')}
+            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-2xl bg-white/95 hover:bg-white border-2 border-sky-300 shadow-md text-xs font-extrabold text-sky-900 cursor-pointer"
+            title="Güncelleme ve Yama Notları"
+          >
+            <ScrollText className="w-4 h-4 text-sky-700" />
+            <span className="hidden lg:inline">Notlar</span>
+          </button>
+
           {serbest.isAdmin && (
             <button
               type="button"
@@ -1489,6 +1745,30 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
               <span className="hidden sm:inline">Kurucu</span>
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setCamMode((cur) => {
+                const next = cur === 'tps' ? 'fps' : cur === 'fps' ? 'top' : 'tps';
+                flashToast(
+                  next === 'tps'
+                    ? 'Bakış Açısı: 3. Şahıs (Sürükleyip döndür!)'
+                    : next === 'fps'
+                    ? 'Bakış Açısı: 1. Şahıs (Göz Bakışı!)'
+                    : 'Bakış Açısı: Kuş Bakışı (Geniş Harita!)'
+                );
+                return next;
+              });
+            }}
+            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-2xl bg-indigo-600 hover:bg-indigo-700 border-b-[3px] border-indigo-900 text-white shadow-md text-xs font-extrabold cursor-pointer"
+            title="Bakış Açısı Değiştir (V tuşu · Sürükleyerek döndür)"
+          >
+            <Eye className="w-4 h-4" />
+            <span className="hidden sm:inline">
+              {camMode === 'tps' ? '3. Şahıs' : camMode === 'fps' ? '1. Şahıs' : 'Üstten'}
+            </span>
+          </button>
 
           <button
             type="button"
@@ -1517,6 +1797,21 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
           </button>
         </div>
       </div>
+
+      {/* FPS Crosshair & Pointer Lock Hint */}
+      {camMode === 'fps' && !anyOverlayOpen && (
+        <>
+          <div className="pointer-events-none fixed inset-0 z-20 flex items-center justify-center">
+            <div className="relative w-5 h-5 opacity-80">
+              <span className="absolute left-1/2 top-0 bottom-0 w-0.5 -translate-x-1/2 bg-white shadow-[0_0_2px_#000]" />
+              <span className="absolute top-1/2 left-0 right-0 h-0.5 -translate-y-1/2 bg-white shadow-[0_0_2px_#000]" />
+            </div>
+          </div>
+          <div className="pointer-events-none fixed bottom-20 left-1/2 -translate-x-1/2 z-20 px-3 py-1 rounded-full bg-slate-950/75 text-white text-[11px] font-bold">
+            {pointerLocked ? 'Fare Kilitli · ESC ile çık' : 'Fareyi kilitlemek için ekrana tıkla'}
+          </div>
+        </>
+      )}
 
       {/* Toast Notification */}
       {toast && (
@@ -2022,6 +2317,11 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
           onClose={() => setQuizState(null)}
         />
       )}
+      <PatchNotesModal
+        open={activeModal === 'patchNotes'}
+        gameId="oyun-3"
+        onClose={() => setActiveModal(null)}
+      />
     </div>
   );
 }
