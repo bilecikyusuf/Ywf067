@@ -260,3 +260,37 @@ export function playInteractClick(enabled: boolean): void {
   if (!enabled) return;
   tone(360, 0.06, 'sine', 0.08, 480);
 }
+
+export function playFlashlightClick(enabled: boolean, turnedOn: boolean): void {
+  if (!enabled) return;
+  playNoiseBurst(0.035, 3200, 'bandpass', 0.11, 0);
+  tone(turnedOn ? 1150 : 780, 0.045, 'square', 0.04, turnedOn ? 1480 : 520);
+}
+
+export function playLighterFlick(enabled: boolean, turnedOn: boolean): void {
+  if (!enabled) return;
+  if (turnedOn) {
+    // Crisp flint wheel scratch + gas whoosh ignition
+    playNoiseBurst(0.045, 4600, 'highpass', 0.14, 0);
+    playNoiseBurst(0.18, 720, 'bandpass', 0.11, 0.035);
+    tone(220, 0.12, 'triangle', 0.06, 95, 0.035);
+  } else {
+    // Metallic cap snap shut
+    playNoiseBurst(0.03, 2800, 'bandpass', 0.1, 0);
+    tone(880, 0.04, 'triangle', 0.06, 360);
+  }
+}
+
+export function playIgniteSconce(enabled: boolean): void {
+  if (!enabled) return;
+  playNoiseBurst(0.24, 580, 'bandpass', 0.16, 0);
+  tone(190, 0.2, 'sawtooth', 0.06, 320, 0.02);
+  tone(520, 0.18, 'sine', 0.06, 720, 0.08);
+}
+
+export function playBatteryPickup(enabled: boolean): void {
+  if (!enabled) return;
+  tone(540, 0.09, 'triangle', 0.1, 740, 0);
+  tone(820, 0.14, 'sine', 0.1, 1120, 0.06);
+}
+

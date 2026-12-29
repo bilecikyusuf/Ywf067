@@ -80,12 +80,23 @@ export interface LauncherGameEntry {
 }
 
 export const LAUNCHER_BRAND = 'NovaPlay Launcher';
-export const LAUNCHER_VERSION = '1.9.0';
+export const LAUNCHER_VERSION = '2.0.0';
 
 export const GLOBAL_PATCH_NOTES: GamePatchNote[] = [
   {
-    version: '1.9.0',
+    version: '2.0.0',
     date: 'Güncel Sürüm',
+    title: '0’dan Karakterler, Ada Evleri & Köprü Düzeltmesi, Kilitli Oda BETA',
+    items: [
+      'Sayı Krallığı ve Serbest Dünya’daki tüm oyuncu, bilge, düşman, yoldaş ve sevimli hayvan karakterleri sıfırdan yeniden modellendi.',
+      'Serbest Dünya’da ada açıldığında yolların ana dünya içine taşması düzeltildi; artık sadece kıyıdan kıyıya ahşap köprüler kuruluyor.',
+      'Serbest Dünya’da açılan TÜM adalardaki evlerin hepsine kapısından girilip çıkılabiliyor.',
+      'Kilitli Oda artık BETA etiketli: her oda uzun koridor, L-koridor, çift odalı suit, yüksek salon veya yan oylu oda olarak değişiyor; Fener (F), pil toplama ve duvar mumlarını yakan Çakmak (G) eklendi.',
+    ],
+  },
+  {
+    version: '1.9.0',
+    date: 'Önceki Sürüm',
     title: 'Kilitli Oda 100 Oda & Korku Modu, Arkadaşlar & Sunucular, PBR 3D Yenileme',
     items: [
       'Kilitli Oda artık 10 temalı bölümde toplam 100 odalı dev bir korku kaçış macerası! Zincirleme sandık→kapı bulmacaları, şimşek çakmaları, sönüp açılan ışıklar ve 3 hatalı denemede korkutma (jumpscare) eklendi.',
@@ -220,11 +231,11 @@ export const LAUNCHER_GAMES: LauncherGameEntry[] = [
     title: 'Sayı Krallığı',
     status: 'ready',
     statusLabel: '3D · Tam Sürüm',
-    meta: '15 Dünya · Büyük Dükkan Evi · 8 Evcil Hayvan · FPS/TPS',
+    meta: '100 Dünya · Büyük Dükkan Evi · 8 Evcil Hayvan · FPS/TPS',
     summary:
       '3D kahramanını oluştur, 1. Şahıs (fare kilitli) veya 3. Şahıs kamerayla gez, dev Boss’larla gerilim müziği eşliğinde VS arenada savaş ve Büyük Dükkan Evi’ne gir!',
     fullDescription: [
-      'Sayı Krallığı, 15 farklı 3D dünyada geçen aksiyon ve macera dolu bir matematik RPG oyunudur. Kendi kahramanını tasarlayıp görevler alır, düşmanlarla ve dev Boss’larla matematik sorularını çözerek savaşırsın.',
+      'Sayı Krallığı, 100 farklı 3D dünyada geçen aksiyon ve macera dolu bir matematik RPG oyunudur. Kendi kahramanını tasarlayıp görevler alır, düşmanlarla ve dev Boss’larla matematik sorularını çözerek savaşırsın.',
       'Yürünebilir Büyük 3D Dükkan Evi’nde zırhlar, kılıçlar, evcil hayvanlar ve iksirler ayrı reyonlarda seni bekler. 8 farklı evcil hayvan koşu hızını, canını ve saldırı gücünü artırır.',
     ],
     highlights: [
@@ -252,8 +263,8 @@ export const LAUNCHER_GAMES: LauncherGameEntry[] = [
       },
       {
         id: 'sk-3',
-        title: '15 Dünya Haritası',
-        caption: 'Zümrüt Çayır’dan Sonsuz Taç Sarayı’na 15 bölge',
+        title: '100 Dünya Haritası',
+        caption: 'Zümrüt Çayır’dan Mutlak Sayı Tanrısı Zirvesi’ne 100 bölge',
         imageSrc: resolvePublicAsset('assets/aistudio/image_c2e47665.png'),
       },
       {
@@ -405,50 +416,61 @@ export const LAUNCHER_GAMES: LauncherGameEntry[] = [
   {
     id: 'oyun-4',
     index: '04',
-    title: 'Kilitli Oda',
+    title: 'Kilitli Oda (BETA)',
     status: 'ready',
-    statusLabel: '3D · 100 Odalı Korku Kaçışı',
-    meta: '100 Oda · 10 Bölüm · Online Co-op · Korku',
+    statusLabel: 'BETA · 3D Korku Kaçışı',
+    meta: 'BETA · 100 Oda · Koridor/Suit · Fener & Çakmak',
     summary:
-      '10 temalı bölümde toplam 100 odalık gerilim dolu 3D kaçış oyunu! Zincirleme sandık→kapı bulmacalarını çöz, şimşeklere ve sönen ışıklara dayan, 3 yanlışta korkutma figüründen kaç!',
+      'Geliştirilmeye devam eden BETA sürümü! Her oda uzun koridor, L-koridor, çift odalı suit veya yüksek salon olarak değişir. Karanlıkta Fener (F) ve Çakmak (G) kullan, şifreleri çöz ve kaç!',
     fullDescription: [
-      'Kilitli Oda, NovaPlay kütüphanesindeki diğer oyunlardan tamamen farklı, karanlık ve gerilimli bir 3D korku kaçış oyunudur. Ahşap parkeler, taş duvarlar, ay ışığı, çakan şimşekler, sönüp açılan ışıklar ve uğuldayan korku müziğiyle her odada tansiyonu hissedeceksin.',
-      '10 farklı temalı bölümde toplam 100 odanın her birinde önce kilitli sandığı veya kasayı ipucuyla açıp kapı şifresinin gizli parçalarını ve anahtarı bulman gerekir. Hesabınla giriş yapıp tek başına ya da arkadaşlarınla çevrimiçi odada birlikte kaç!',
+      'Kilitli Oda halen geliştirilen BETA sürümüyle NovaPlay’deki diğer oyunlardan tamamen farklı, karanlık ve gerilimli bir 3D korku kaçış oyunudur. Her odada mimari değişir: uzun koridorlar, L-koridorlar, iki odalı suitler, yan oylu odalar ve yüksek sütunlu salonlar.',
+      '10 farklı temalı bölümde toplam 100 odanın her birinde önce kilitli sandığı veya kasayı matematik sorusunu çözerek açıp kapı şifresinin gizli parçalarını ve anahtarı bul. Karanlıkta Fener (F) ve pili, ayrıca duvar mumlarını yakabilen Çakmak (G) kullan!',
     ],
     highlights: [
-      '10 temalı bölüm × 10 oda = 100 prosedürel oda ve zorlaşan zincirleme bulmacalar',
-      'Korku müziği, kalp atışı, şimşek + gök gürültüsü, sönüp açılan ışıklar ve 3 hatalı denemede jumpscare!',
-      'Hesap girişli ana menü, çevrimiçi sunucu kurma/katılma ve oda içi canlı sohbet',
+      'BETA · Oda geçtikçe değişen 5 farklı mimari: Uzun Koridor, L-Koridor, Çift Odalı Suit, Yüksek Salon, Yan Oyalı Oda',
+      'Fener (F) ve yedek pil toplama + Çakmak (G) ile karanlık duvar mumlarını yakma',
+      'Korku müziği, şimşek çakması, sönüp açılan ışıklar, 3 yanlışta jumpscare ve Online Co-op',
     ],
     controlsSummary: [
       'Hareket: W / A / S / D veya Yön tuşları · Hızlı adım: Shift',
-      'Bakış: Sahneye tıkla (fare kilitli) veya sürükleyerek döndür',
-      'Etkileşim: E tuşu veya sol tık · Oda seçici & alt panel: H tuşu',
+      'Araçlar: Fener (F) · Çakmak (G / C) · Etkileşim / Mum yakma: E veya tıkla',
+      'Bakış: Sahneye tıkla veya sürükle · Alt panel: H tuşu',
     ],
     scenes: [
       {
         id: 'ko-1',
         title: 'Bölüm 1 · Eski Kütüphane (Oda 1–10)',
-        caption: 'Maun masa, yağlı boya tablo, çelik kasa ve kilitli meşe kapı',
+        caption: 'Uzun koridorlar, maun masa, çelik kasa ve kilitli meşe kapı',
         imageSrc: escapeCoverImg,
       },
       {
         id: 'ko-2',
         title: 'Bölüm 2 · Simyacı Laboratuvarı (Oda 11–20)',
-        caption: 'Parlayan şişeler, mekanik saat, demir sandık ve şifreli kapı',
+        caption: 'Parlayan şişeler, mekanik saat, fener ışığı ve şifreli kapı',
         imageSrc: escapeLabImg,
       },
       {
         id: 'ko-3',
         title: 'Bölüm 10 · Büyük Kasa Odası (Oda 91–100)',
-        caption: 'Dev çelik çark, kadife kaide ve 100. oda Altın Usta Anahtar',
+        caption: 'Yüksek sütunlu salon, dev çelik çark ve 100. oda Altın Usta Anahtar',
         imageSrc: escapeVaultImg,
       },
     ],
     patchNotes: [
       {
+        version: '2.0.0',
+        date: 'Güncel Sürüm (BETA)',
+        title: 'BETA: Değişen Koridor & Odalar, Fener ve Çakmak',
+        items: [
+          'Her oda artık farklı mimariye sahip: uzun koridor, L-koridor, çift odalı suit, yüksek salon ve yan oylu oda.',
+          'Elde taşınan 3D Fener (F), pil tüketimi, düşük pilde titreşim ve odadan toplanabilen yeşil yedek pil eklendi.',
+          'Elde taşınan 3D Çakmak (G/C) ve karanlık duvar mumlarını yakma etkileşimi eklendi.',
+          'Oyun tamamlanana kadar BETA etiketiyle işaretlendi; geri bildirimlerle geliştirilmeye devam ediyor.',
+        ],
+      },
+      {
         version: '1.9.0',
-        date: 'Güncel Sürüm',
+        date: 'Önceki Sürüm',
         title: '100 Oda, Korku Atmosferi, Jumpscare & Online Co-op',
         items: [
           'Oyun 10 farklı temalı bölümde toplam 100 odaya genişletildi.',

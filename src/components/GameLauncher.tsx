@@ -329,6 +329,11 @@ export function GameLauncher({
                   <Gamepad2 className="w-5 h-5" />
                 </div>
               )}
+              {!isLocked && game.statusLabel.startsWith('BETA') && (
+                <span className="absolute top-0.5 left-0.5 px-1 rounded bg-amber-500 text-[8px] font-mono font-black text-slate-950 leading-tight">
+                  BETA
+                </span>
+              )}
               {!isLocked && isReady && (
                 <span className="absolute bottom-0.5 right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border border-slate-950" />
               )}
@@ -796,6 +801,10 @@ export function GameLauncher({
                     <span>
                       {selected.status === 'coming_soon'
                         ? selected.statusLabel
+                        : selected.statusLabel.startsWith('BETA')
+                        ? isSelectedInstalled
+                          ? 'Yüklü · BETA'
+                          : `BETA · ${selected.sizeLabel}`
                         : isSelectedInstalled
                         ? 'Yüklü · Tam Sürüm'
                         : `İndirilebilir · ${selected.sizeLabel}`}
@@ -951,7 +960,9 @@ export function GameLauncher({
                   </div>
                   <div className="flex items-center justify-between">
                     <span>Durum</span>
-                    <span className="font-bold text-emerald-300">{selected.statusLabel}</span>
+                    <span className={`font-bold ${selected.statusLabel.startsWith('BETA') ? 'text-amber-300' : 'text-emerald-300'}`}>
+                      {selected.statusLabel}
+                    </span>
                   </div>
                 </div>
               </div>

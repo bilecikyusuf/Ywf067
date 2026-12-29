@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   ArrowLeft,
   ArrowUp,
@@ -14,6 +15,22 @@ import {
   Trophy,
 } from 'lucide-react';
 import { buildHero3D } from '../rpg/world3d/builders';
+import { applyBoxWorldUVs } from '../rpg/world3d/pbrTextures';
+import { buildSculptedCar3D } from './serbestModels3D';
+import {
+  buildBookshelf3D,
+  buildChalkboard3D,
+  buildCozyBed3D,
+  buildFramedPainting3D,
+  buildInteriorWindow3D,
+  buildPatternedRug3D,
+  buildPottedPlant3D,
+  buildSofaAndTable3D,
+  buildStudyDesk3D,
+  buildTrampoline3D,
+  buildWardrobe3D,
+  makeInteriorFloorTextures,
+} from './interiorModels3D';
 import { loadRpgHero } from '../../utils/rpgStorage';
 import { FpsCounter } from '../common/FpsCounter';
 import {
@@ -38,6 +55,10 @@ interface BuildingInterior3DProps {
   isNight: boolean;
   isAdmin: boolean;
   soundEnabled?: boolean;
+  customTitle?: string;
+  customWallColor?: string;
+  customFloorStyle?: FloorStyle;
+  isDistrictHouse?: boolean;
   onSleepMorning: () => void;
   onBounce: () => void;
   onOpenWardrobe: () => void;
@@ -65,59 +86,6 @@ interface InteractZone {
   color: string;
 }
 
-function makeFloorTexture(style: FloorStyle): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
-  const ctx = c.getContext('2d')!;
-  if (style === 'wood') {
-    ctx.fillStyle = '#c2782e';
-    ctx.fillRect(0, 0, 256, 256);
-    for (let y = 0; y < 256; y += 32) {
-      ctx.fillStyle = (y / 32) % 2 === 0 ? '#b46924' : '#cb8038';
-      ctx.fillRect(0, y, 256, 30);
-      ctx.fillStyle = '#783f0d';
-      ctx.fillRect(0, y + 30, 256, 2);
-    }
-  } else if (style === 'marble') {
-    ctx.fillStyle = '#f1f5f9';
-    ctx.fillRect(0, 0, 256, 256);
-    ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = 4;
-    for (let i = 0; i <= 256; i += 64) {
-      ctx.beginPath();
-      ctx.moveTo(i, 0);
-      ctx.lineTo(i, 256);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(0, i);
-      ctx.lineTo(256, i);
-      ctx.stroke();
-    }
-  } else if (style === 'carpet') {
-    ctx.fillStyle = '#fb7185';
-    ctx.fillRect(0, 0, 256, 256);
-    ctx.fillStyle = '#fda4af';
-    for (let y = 0; y < 256; y += 32) {
-      for (let x = 0; x < 256; x += 32) {
-        if ((x / 32 + y / 32) % 2 === 0) ctx.fillRect(x + 4, y + 4, 24, 24);
-      }
-    }
-  } else {
-    for (let y = 0; y < 8; y++) {
-      for (let x = 0; x < 8; x++) {
-        ctx.fillStyle = (x + y) % 2 === 0 ? '#f8fafc' : '#334155';
-        ctx.fillRect(x * 32, y * 32, 32, 32);
-      }
-    }
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(3, 3);
-  return tex;
-}
-
 function disposeObj(obj: THREE.Object3D): void {
   obj.traverse((child) => {
     if (child instanceof THREE.Mesh) {
@@ -135,6 +103,10 @@ export function BuildingInterior3D({
   isNight,
   isAdmin,
   soundEnabled = true,
+  customTitle,
+  customWallColor,
+  customFloorStyle,
+  isDistrictHouse = false,
   onSleepMorning,
   onBounce,
   onOpenWardrobe,
@@ -180,10 +152,10 @@ export function BuildingInterior3D({
 
   const titleMap: Record<BuildingKind, { title: string; accent: string; wall: string; floor: FloorStyle }> = {
     ev: {
-      title: save.houseName || 'Benim Özel Evim',
+      title: customTitle || save.houseName || 'Benim Özel Evim',
       accent: 'bg-emerald-600',
-      wall: save.houseWallColor || '#fef3c7',
-      floor: save.houseFloorStyle || 'wood',
+      wall: customWallColor || save.houseWallColor || '#fef3c7',
+      floor: customFloorStyle || save.houseFloorStyle || 'wood',
     },
     okul: { title: 'Bilgi Okulu · Soru Arenası', accent: 'bg-blue-600', wall: '#dbeafe', floor: 'wood' },
     belediye: { title: 'Belediye · Görev Evi', accent: 'bg-amber-600', wall: '#fef3c7', floor: 'marble' },
@@ -263,102 +235,174 @@ export function BuildingInterior3D({
     const H = 5.4;
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.6));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
     let vw = container.clientWidth || window.innerWidth;
     let vh = Math.max(1, container.clientHeight || window.innerHeight);
     renderer.setSize(vw, vh);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.02;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(isNight ? '#0f172a' : '#1e293b');
+    scene.background = new THREE.Color(isNight ? '#0c1222' : '#1b2638');
 
-    const camera = new THREE.PerspectiveCamera(48, vw / vh, 0.1, 80);
+    const pmremGen = new THREE.PMREMGenerator(renderer);
+    const envTex = pmremGen.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = envTex;
+    scene.environmentIntensity = isNight ? 0.25 : 0.38;
+    pmremGen.dispose();
+
+    const camera = new THREE.PerspectiveCamera(46, vw / vh, 0.1, 80);
     camera.position.set(0, 8.6, 12.2);
 
-    // Warm indoor lighting
-    const hemi = new THREE.HemisphereLight('#fff7ed', '#334155', isNight ? 0.8 : 1.15);
+    // Rich warm architectural indoor lighting + soft shadows
+    const hemi = new THREE.HemisphereLight(
+      isNight ? '#93c5fd' : '#fff7ed',
+      '#3b2f24',
+      isNight ? 0.45 : 0.85
+    );
     scene.add(hemi);
-    const roomLight = new THREE.PointLight('#fef3c7', isNight ? 1.8 : 1.35, 30);
-    roomLight.position.set(0, H - 0.8, 0);
+
+    const roomLight = new THREE.PointLight('#ffedd5', isNight ? 18 : 14, 28, 1.6);
+    roomLight.position.set(0, H - 1.15, -0.3);
     scene.add(roomLight);
-    const keyDir = new THREE.DirectionalLight('#ffffff', 0.55);
-    keyDir.position.set(5, 10, 8);
+
+    const keyDir = new THREE.DirectionalLight(isNight ? '#bfdbfe' : '#fff8e7', isNight ? 0.85 : 1.55);
+    keyDir.position.set(5.5, 11, 8.5);
+    keyDir.castShadow = true;
+    keyDir.shadow.mapSize.set(1024, 1024);
+    keyDir.shadow.camera.near = 2;
+    keyDir.shadow.camera.far = 30;
+    keyDir.shadow.camera.left = -9;
+    keyDir.shadow.camera.right = 9;
+    keyDir.shadow.camera.top = 9;
+    keyDir.shadow.camera.bottom = -9;
+    keyDir.shadow.bias = -0.0003;
+    keyDir.shadow.normalBias = 0.03;
     scene.add(keyDir);
 
-    // Floor
-    const floorTex = makeFloorTexture(meta.floor);
-    const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(W, D),
-      new THREE.MeshLambertMaterial({ map: floorTex })
+    // Seamless PBR Floor + Normal Map
+    const floorPack = makeInteriorFloorTextures(
+      meta.floor,
+      Math.min(8, renderer.capabilities.getMaxAnisotropy())
     );
+    const floorMat = new THREE.MeshStandardMaterial({
+      map: floorPack.map,
+      normalMap: floorPack.normalMap,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughness: meta.floor === 'marble' || meta.floor === 'checker' ? 0.28 : meta.floor === 'carpet' ? 0.94 : 0.58,
+      metalness: meta.floor === 'marble' ? 0.08 : 0.02,
+    });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), floorMat);
     floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
     scene.add(floor);
 
-    // Walls (Back, Left, Right — front stays open cutaway so camera sees inside!)
-    const wallMat = new THREE.MeshLambertMaterial({ color: meta.wall });
-    const trimMat = new THREE.MeshLambertMaterial({ color: '#475569' });
-    const backWall = new THREE.Mesh(new THREE.BoxGeometry(W, H, 0.35), wallMat);
+    // Exterior dark architectural plinth slab under room
+    const slab = new THREE.Mesh(
+      new THREE.BoxGeometry(W + 0.8, 0.45, D + 0.8),
+      new THREE.MeshStandardMaterial({ color: '#1f2937', roughness: 0.9 })
+    );
+    slab.position.set(0, -0.24, 0);
+    scene.add(slab);
+
+    // Architectural Walls with Wainscoting, Baseboards, Crown Molding & Ceiling Beams!
+    const wallMat = new THREE.MeshStandardMaterial({ color: meta.wall, roughness: 0.88, metalness: 0.01 });
+    const wainscotMat = new THREE.MeshStandardMaterial({ color: '#f1ece1', roughness: 0.72, metalness: 0.02 });
+    const woodTrimMat = new THREE.MeshStandardMaterial({ color: '#5c381f', roughness: 0.68, metalness: 0.04 });
+
+    const backWall = new THREE.Mesh(applyBoxWorldUVs(new THREE.BoxGeometry(W + 0.4, H, 0.36), 3.0), wallMat);
     backWall.position.set(0, H / 2, -D / 2);
+    backWall.receiveShadow = true;
     scene.add(backWall);
 
-    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.35, H, D), wallMat);
+    const leftWall = new THREE.Mesh(applyBoxWorldUVs(new THREE.BoxGeometry(0.36, H, D + 0.2), 3.0), wallMat);
     leftWall.position.set(-W / 2, H / 2, 0);
+    leftWall.receiveShadow = true;
     scene.add(leftWall);
 
-    const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.35, H, D), wallMat);
+    const rightWall = new THREE.Mesh(applyBoxWorldUVs(new THREE.BoxGeometry(0.36, H, D + 0.2), 3.0), wallMat);
     rightWall.position.set(W / 2, H / 2, 0);
+    rightWall.receiveShadow = true;
     scene.add(rightWall);
 
-    // Baseboard trim
-    const baseBack = new THREE.Mesh(new THREE.BoxGeometry(W, 0.32, 0.42), trimMat);
-    baseBack.position.set(0, 0.16, -D / 2);
-    scene.add(baseBack);
+    // Lower wainscoting paneling + rail along back, left, right walls
+    const backWain = new THREE.Mesh(new THREE.BoxGeometry(W, 1.35, 0.42), wainscotMat);
+    backWain.position.set(0, 0.675, -D / 2 + 0.04);
+    backWain.receiveShadow = true;
+    scene.add(backWain);
+    const backRail = new THREE.Mesh(new THREE.BoxGeometry(W, 0.12, 0.48), woodTrimMat);
+    backRail.position.set(0, 1.36, -D / 2 + 0.05);
+    scene.add(backRail);
 
-    // Windows showing live Day/Night sky on back wall
-    const winColor = isNight ? '#1e3a8a' : '#7dd3fc';
-    const winFrameMat = new THREE.MeshLambertMaterial({ color: '#f8fafc' });
-    const winGlassMat = new THREE.MeshBasicMaterial({ color: winColor });
-    for (const wx of [-3.2, 3.2]) {
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.85, 0.18), winFrameMat);
-      frame.position.set(wx, 3.2, -D / 2 + 0.18);
-      scene.add(frame);
-      const glass = new THREE.Mesh(new THREE.BoxGeometry(1.98, 1.52, 0.2), winGlassMat);
-      glass.position.set(wx, 3.2, -D / 2 + 0.19);
-      scene.add(glass);
+    for (const sx of [-1, 1]) {
+      const sideWain = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.35, D), wainscotMat);
+      sideWain.position.set(sx * (W / 2 - 0.04), 0.675, 0);
+      sideWain.receiveShadow = true;
+      scene.add(sideWain);
+      const sideRail = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.12, D), woodTrimMat);
+      sideRail.position.set(sx * (W / 2 - 0.05), 1.36, 0);
+      scene.add(sideRail);
     }
 
-    // Hanging ceiling lamp
+    // Crown molding & dark wood ceiling beams across top cutaway edge
+    const crownBack = new THREE.Mesh(new THREE.BoxGeometry(W + 0.5, 0.22, 0.52), woodTrimMat);
+    crownBack.position.set(0, H - 0.11, -D / 2 + 0.06);
+    scene.add(crownBack);
+    for (const bx of [-3.6, 0, 3.6]) {
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.26, D + 0.1), woodTrimMat);
+      beam.position.set(bx, H - 0.13, 0);
+      beam.castShadow = true;
+      scene.add(beam);
+    }
+
+    // Draped framed windows on back wall showing live Day/Night sky!
+    for (const wx of [-3.55, 3.55]) {
+      const win = buildInteriorWindow3D(isNight);
+      win.position.set(wx, 3.25, -D / 2 + 0.2);
+      scene.add(win);
+    }
+
+    // Warm modern brass pendant chandelier
     const lampCord = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.05, 0.05, 1.0, 6),
-      new THREE.MeshBasicMaterial({ color: '#334155' })
+      new THREE.CylinderGeometry(0.035, 0.035, 1.05, 8),
+      new THREE.MeshStandardMaterial({ color: '#1f2937', metalness: 0.8, roughness: 0.3 })
     );
-    lampCord.position.set(0, H - 0.3, 0);
+    lampCord.position.set(0, H - 0.52, -0.3);
     scene.add(lampCord);
     const lampShade = new THREE.Mesh(
-      new THREE.ConeGeometry(0.7, 0.45, 12),
-      new THREE.MeshBasicMaterial({ color: '#fef08a' })
+      new THREE.CylinderGeometry(0.24, 0.72, 0.42, 18),
+      new THREE.MeshStandardMaterial({
+        color: '#fef3c7',
+        emissive: '#fbbf24',
+        emissiveIntensity: isNight ? 1.65 : 0.95,
+        roughness: 0.35,
+      })
     );
-    lampShade.position.set(0, H - 0.8, 0);
+    lampShade.position.set(0, H - 1.05, -0.3);
     scene.add(lampShade);
 
-    // Illuminated Exit Door mat at front center
+    // Subtle welcome doormat & low brass threshold at cutaway front exit
     const exitMat = new THREE.Mesh(
-      new THREE.BoxGeometry(2.4, 0.1, 1.1),
-      new THREE.MeshBasicMaterial({ color: '#10b981' })
+      new THREE.BoxGeometry(2.5, 0.05, 1.15),
+      new THREE.MeshStandardMaterial({ color: '#065f46', roughness: 0.94 })
     );
-    exitMat.position.set(0, 0.05, D / 2 - 0.7);
+    exitMat.position.set(0, 0.025, D / 2 - 0.65);
+    exitMat.receiveShadow = true;
     scene.add(exitMat);
     const exitRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.95, 1.18, 24),
-      new THREE.MeshBasicMaterial({ color: '#6ee7b7', side: THREE.DoubleSide })
+      new THREE.RingGeometry(0.92, 1.12, 28),
+      new THREE.MeshBasicMaterial({ color: '#34d399', side: THREE.DoubleSide, transparent: true, opacity: 0.8 })
     );
     exitRing.rotation.x = -Math.PI / 2;
-    exitRing.position.set(0, 0.08, D / 2 - 1.1);
+    exitRing.position.set(0, 0.06, D / 2 - 1.1);
     scene.add(exitRing);
 
-    // Build interactable zones & custom 3D furniture per building type!
+    // Build interactable zones & custom composite PBR furniture per building type!
     const zones: InteractZone[] = [
       { id: 'door', label: 'Dışarı Çık', x: 0, z: D / 2 - 1.1, radius: 1.9, color: '#10b981' },
     ];
@@ -367,196 +411,258 @@ export function BuildingInterior3D({
 
     const addMarkerRing = (x: number, z: number, color: string) => {
       const r = new THREE.Mesh(
-        new THREE.RingGeometry(0.85, 1.1, 20),
-        new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.75 })
+        new THREE.RingGeometry(0.84, 1.06, 24),
+        new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.72 })
       );
       r.rotation.x = -Math.PI / 2;
-      r.position.set(x, 0.04, z);
+      r.position.set(x, 0.045, z);
       scene.add(r);
     };
 
     if (building === 'ev') {
-      // Cozy central rug
-      const rug = new THREE.Mesh(
-        new THREE.BoxGeometry(4.4, 0.05, 3.0),
-        new THREE.MeshLambertMaterial({ color: '#60a5fa' })
-      );
-      rug.position.set(0, 0.025, 0.4);
+      // Cozy woven centerpiece rug
+      const rug = buildPatternedRug3D(save.houseBedColor || '#2563eb', '#fde68a', 4.8, 3.2);
+      rug.position.set(-0.2, 0, 0.7);
       scene.add(rug);
 
-      // Bed (left back)
-      const bedFrame = new THREE.Mesh(
-        new THREE.BoxGeometry(2.5, 0.45, 3.1),
-        new THREE.MeshLambertMaterial({ color: '#78350f' })
-      );
-      bedFrame.position.set(-4.2, 0.22, -2.8);
-      scene.add(bedFrame);
-      const mattress = new THREE.Mesh(
-        new THREE.BoxGeometry(2.25, 0.35, 2.7),
-        new THREE.MeshLambertMaterial({ color: save.houseBedColor || '#3b82f6' })
-      );
-      mattress.position.set(-4.2, 0.62, -2.65);
-      scene.add(mattress);
-      const pillow = new THREE.Mesh(
-        new THREE.BoxGeometry(1.4, 0.28, 0.65),
-        new THREE.MeshLambertMaterial({ color: '#ffffff' })
-      );
-      pillow.position.set(-4.2, 0.9, -3.65);
-      scene.add(pillow);
-      addMarkerRing(-4.2, -1.0, '#3b82f6');
-      zones.push({ id: 'bed', label: 'Yatakta Uyu (Sabah Olsun)', x: -4.2, z: -1.0, radius: 1.9, color: '#3b82f6' });
+      // Sculpted wooden bedstead + nightstand + glowing bedside lamp (left back)
+      const bed = buildCozyBed3D(save.houseBedColor || '#3b82f6');
+      bed.position.set(-4.35, 0, -2.9);
+      scene.add(bed);
+      addMarkerRing(-4.1, -0.7, '#3b82f6');
+      zones.push({ id: 'bed', label: 'Yatakta Uyu (Sabah Olsun)', x: -4.1, z: -0.7, radius: 1.9, color: '#3b82f6' });
 
-      // Wardrobe Closet (right back)
-      const closet = new THREE.Mesh(
-        new THREE.BoxGeometry(2.2, 3.1, 1.1),
-        new THREE.MeshLambertMaterial({ color: '#92400e' })
-      );
-      closet.position.set(4.1, 1.55, -4.4);
+      // Paneled oak double wardrobe with mirror (right back)
+      const closet = buildWardrobe3D();
+      closet.position.set(4.5, 0, -4.45);
       scene.add(closet);
-      const doorLine = new THREE.Mesh(
-        new THREE.BoxGeometry(0.08, 2.6, 0.12),
-        new THREE.MeshBasicMaterial({ color: '#fef3c7' })
-      );
-      doorLine.position.set(4.1, 1.55, -3.82);
-      scene.add(doorLine);
-      addMarkerRing(4.1, -2.6, '#ec4899');
-      zones.push({ id: 'wardrobe', label: 'Giyim Dolabı (300 Kıyafet)', x: 4.1, z: -2.6, radius: 1.9, color: '#ec4899' });
+      addMarkerRing(4.2, -2.6, '#ec4899');
+      zones.push({ id: 'wardrobe', label: 'Giyim Dolabı (300 Kıyafet)', x: 4.2, z: -2.6, radius: 1.9, color: '#ec4899' });
 
-      // Trampoline (right side)
-      const tramp = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.35, 1.4, 0.35, 18),
-        new THREE.MeshLambertMaterial({ color: '#10b981' })
-      );
-      tramp.position.set(3.8, 0.18, 1.2);
-      scene.add(tramp);
-      trampolineCenter = { x: 3.8, z: 1.2 };
-      addMarkerRing(3.8, 1.2, '#10b981');
-      zones.push({ id: 'trampoline', label: 'Trambolinde Zıpla!', x: 3.8, z: 1.2, radius: 1.7, color: '#10b981' });
-
-      // Decor Table / Desk (center back)
-      const desk = new THREE.Mesh(
-        new THREE.BoxGeometry(2.2, 0.95, 1.1),
-        new THREE.MeshLambertMaterial({ color: '#d97706' })
-      );
-      desk.position.set(0, 0.48, -4.3);
+      // Study/Decor desk with glowing monitor & swivel chair (center back)
+      const desk = buildStudyDesk3D();
+      desk.position.set(0.2, 0, -4.45);
       scene.add(desk);
-      const monitor = new THREE.Mesh(
-        new THREE.BoxGeometry(1.1, 0.7, 0.12),
-        new THREE.MeshBasicMaterial({ color: '#38bdf8' })
-      );
-      monitor.position.set(0, 1.42, -4.45);
-      scene.add(monitor);
-      addMarkerRing(0, -2.7, '#f59e0b');
-      zones.push({ id: 'decor', label: 'Evi Boya & Büyüt', x: 0, z: -2.7, radius: 1.9, color: '#f59e0b' });
+      addMarkerRing(0.2, -2.5, '#f59e0b');
+      zones.push({ id: 'decor', label: isDistrictHouse ? 'Bilgisayar Masası' : 'Evi Boya & Büyüt', x: 0.2, z: -2.5, radius: 1.9, color: '#f59e0b' });
 
-      // Sofa (left front)
-      const sofa = new THREE.Mesh(
-        new THREE.BoxGeometry(2.6, 0.75, 1.1),
-        new THREE.MeshLambertMaterial({ color: '#f97316' })
-      );
-      sofa.position.set(-4.1, 0.38, 1.5);
-      scene.add(sofa);
-      const sofaBack = new THREE.Mesh(
-        new THREE.BoxGeometry(2.6, 1.15, 0.3),
-        new THREE.MeshLambertMaterial({ color: '#ea580c' })
-      );
-      sofaBack.position.set(-4.1, 0.75, 2.0);
-      scene.add(sofaBack);
+      // Framed wall painting between back windows
+      const artBack = buildFramedPainting3D('coast');
+      artBack.position.set(0.2, 3.45, -D / 2 + 0.22);
+      scene.add(artBack);
+
+      // Plush sofa + oak coffee table + mug/book (left front)
+      const sofaSet = buildSofaAndTable3D();
+      sofaSet.rotation.y = Math.PI / 2;
+      sofaSet.position.set(-4.85, 0, 1.85);
+      scene.add(sofaSet);
+
+      // Side bookshelf & wall art on right wall
+      const shelf = buildBookshelf3D();
+      shelf.rotation.y = -Math.PI / 2;
+      shelf.position.set(W / 2 - 0.55, 0, -0.8);
+      scene.add(shelf);
+      const artLeft = buildFramedPainting3D('sunset');
+      artLeft.rotation.y = Math.PI / 2;
+      artLeft.position.set(-W / 2 + 0.22, 3.25, 1.85);
+      scene.add(artLeft);
+
+      // Spring-ring trampoline (right front)
+      const tramp = buildTrampoline3D();
+      tramp.position.set(3.8, 0, 2.25);
+      scene.add(tramp);
+      trampolineCenter = { x: 3.8, z: 2.25 };
+      addMarkerRing(3.8, 2.25, '#10b981');
+      zones.push({ id: 'trampoline', label: 'Trambolinde Zıpla!', x: 3.8, z: 2.25, radius: 1.7, color: '#10b981' });
+
+      // Potted lush indoor plants in corners
+      const p1 = buildPottedPlant3D(1.05);
+      p1.position.set(-5.65, 0, 4.4);
+      scene.add(p1);
+      const p2 = buildPottedPlant3D(0.95);
+      p2.position.set(5.55, 0, 4.2);
+      scene.add(p2);
     } else if (building === 'okul') {
-      const board = new THREE.Mesh(
-        new THREE.BoxGeometry(5.6, 2.4, 0.18),
-        new THREE.MeshLambertMaterial({ color: '#065f46' })
-      );
-      board.position.set(0, 2.4, -D / 2 + 0.25);
+      const board = buildChalkboard3D();
+      board.position.set(0, 2.75, -D / 2 + 0.22);
       scene.add(board);
-      const tDesk = new THREE.Mesh(
-        new THREE.BoxGeometry(2.4, 0.9, 1.0),
-        new THREE.MeshLambertMaterial({ color: '#92400e' })
-      );
-      tDesk.position.set(0, 0.45, -2.8);
+
+      const tDesk = buildStudyDesk3D();
+      tDesk.position.set(0, 0, -3.1);
       scene.add(tDesk);
-      for (const sx of [-3.4, 3.4]) {
-        const sDesk = new THREE.Mesh(
-          new THREE.BoxGeometry(2.0, 0.75, 1.0),
-          new THREE.MeshLambertMaterial({ color: '#d97706' })
-        );
-        sDesk.position.set(sx, 0.38, 0.4);
-        scene.add(sDesk);
+
+      // Wooden student desks & chairs
+      const woodMat = new THREE.MeshStandardMaterial({ color: '#a16207', roughness: 0.65 });
+      const legMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.45, metalness: 0.7 });
+      for (const sz of [0.2, 2.4]) {
+        for (const sx of [-3.4, 3.4]) {
+          const dTop = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.1, 0.96), woodMat);
+          dTop.position.set(sx, 0.76, sz);
+          dTop.castShadow = true;
+          dTop.receiveShadow = true;
+          scene.add(dTop);
+          for (const lx of [-0.82, 0.82]) {
+            const l = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.74, 0.74), legMat);
+            l.position.set(sx + lx, 0.37, sz);
+            scene.add(l);
+          }
+          const ch = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.08, 0.56), new THREE.MeshStandardMaterial({ color: '#1d4ed8', roughness: 0.8 }));
+          ch.position.set(sx, 0.46, sz + 0.72);
+          scene.add(ch);
+        }
       }
-      addMarkerRing(0, -1.6, '#2563eb');
-      zones.push({ id: 'quiz', label: 'Tahtada Soru VS Başlat!', x: 0, z: -1.6, radius: 2.3, color: '#2563eb' });
+      const shelfL = buildBookshelf3D();
+      shelfL.rotation.y = Math.PI / 2;
+      shelfL.position.set(-W / 2 + 0.55, 0, -1.6);
+      scene.add(shelfL);
+      const plant = buildPottedPlant3D(1.0);
+      plant.position.set(5.4, 0, 3.8);
+      scene.add(plant);
+      addMarkerRing(0, -1.2, '#2563eb');
+      zones.push({ id: 'quiz', label: 'Tahtada Soru VS Başlat!', x: 0, z: -1.2, radius: 2.3, color: '#2563eb' });
     } else if (building === 'belediye') {
+      // Grand velvet carpet runner leading to podium
+      const runner = buildPatternedRug3D('#7f1d1d', '#eab308', 2.6, 8.2);
+      runner.position.set(0, 0, -0.3);
+      scene.add(runner);
+
       const podium = new THREE.Mesh(
-        new THREE.BoxGeometry(3.4, 1.0, 1.4),
-        new THREE.MeshLambertMaterial({ color: '#b45309' })
+        applyBoxWorldUVs(new THREE.BoxGeometry(3.6, 1.05, 1.45), 1.8),
+        new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.58, metalness: 0.08 })
       );
-      podium.position.set(0, 0.5, -3.4);
+      podium.position.set(0, 0.525, -3.5);
+      podium.castShadow = true;
+      podium.receiveShadow = true;
       scene.add(podium);
       const trophy = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.65, 0),
-        new THREE.MeshBasicMaterial({ color: '#facc15' })
+        new THREE.OctahedronGeometry(0.68, 0),
+        new THREE.MeshPhysicalMaterial({ color: '#facc15', roughness: 0.15, metalness: 0.92, clearcoat: 1.0 })
       );
-      trophy.position.set(0, 1.9, -3.4);
+      trophy.position.set(0, 1.95, -3.5);
+      trophy.castShadow = true;
       scene.add(trophy);
       spinObj = trophy;
+
+      // Marble decorative columns & wall art
+      const colMat = new THREE.MeshStandardMaterial({ color: '#e7e5e4', roughness: 0.35, metalness: 0.1 });
+      for (const cx of [-4.6, 4.6]) {
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.42, H, 16), colMat);
+        col.position.set(cx, H / 2, -4.4);
+        col.castShadow = true;
+        scene.add(col);
+      }
+      const art = buildFramedPainting3D('forest');
+      art.position.set(0, 3.3, -D / 2 + 0.22);
+      scene.add(art);
+      const p1 = buildPottedPlant3D(1.1);
+      p1.position.set(-5.3, 0, 2.2);
+      scene.add(p1);
+      const p2 = buildPottedPlant3D(1.1);
+      p2.position.set(5.3, 0, 2.2);
+      scene.add(p2);
+
       addMarkerRing(0, -1.6, '#d97706');
       zones.push({ id: 'quests', label: 'Görev Panosunu Aç!', x: 0, z: -1.6, radius: 2.3, color: '#d97706' });
     } else if (building === 'galeri') {
+      // Rotating glossy showroom turntable + sculpted sports car!
       const pad = new THREE.Mesh(
-        new THREE.CylinderGeometry(2.4, 2.5, 0.22, 24),
-        new THREE.MeshLambertMaterial({ color: '#dc2626' })
+        new THREE.CylinderGeometry(2.85, 3.05, 0.22, 36),
+        new THREE.MeshPhysicalMaterial({ color: '#b91c1c', roughness: 0.25, metalness: 0.3, clearcoat: 0.8 })
       );
-      pad.position.set(0, 0.11, -1.5);
+      pad.position.set(0, 0.11, -1.55);
+      pad.receiveShadow = true;
       scene.add(pad);
-      const carGrp = new THREE.Group();
-      const body = new THREE.Mesh(
-        new THREE.BoxGeometry(2.2, 0.72, 3.6),
-        new THREE.MeshLambertMaterial({ color: '#ef4444' })
+      const trimRing = new THREE.Mesh(
+        new THREE.TorusGeometry(2.92, 0.08, 10, 36),
+        new THREE.MeshStandardMaterial({ color: '#e2e8f0', emissive: '#f8fafc', emissiveIntensity: 0.45, metalness: 0.9, roughness: 0.2 })
       );
-      body.position.y = 0.65;
-      carGrp.add(body);
-      const cab = new THREE.Mesh(
-        new THREE.BoxGeometry(1.7, 0.62, 1.8),
-        new THREE.MeshLambertMaterial({ color: '#fef2f2' })
-      );
-      cab.position.set(0, 1.25, -0.2);
-      carGrp.add(cab);
-      carGrp.position.set(0, 0.22, -1.5);
-      scene.add(carGrp);
-      spinObj = carGrp;
-      addMarkerRing(0, 1.2, '#dc2626');
-      zones.push({ id: 'garage', label: '6 Arabalık Galeriyi Aç!', x: 0, z: 1.2, radius: 2.4, color: '#dc2626' });
-    } else if (building === 'moda') {
-      const runway = new THREE.Mesh(
-        new THREE.BoxGeometry(2.8, 0.08, 6.2),
-        new THREE.MeshLambertMaterial({ color: '#ec4899' })
-      );
-      runway.position.set(0, 0.04, -1.2);
-      scene.add(runway);
-      for (const rx of [-3.6, 3.6]) {
-        const rack = new THREE.Mesh(
-          new THREE.BoxGeometry(1.8, 2.6, 0.9),
-          new THREE.MeshLambertMaterial({ color: rx < 0 ? '#db2777' : '#a855f7' })
-        );
-        rack.position.set(rx, 1.3, -2.5);
-        scene.add(rack);
+      trimRing.rotation.x = Math.PI / 2;
+      trimRing.position.set(0, 0.21, -1.55);
+      scene.add(trimRing);
+
+      const showroomCar = buildSculptedCar3D('#dc2626', '#1e293b', false, false);
+      showroomCar.group.position.set(0, 0.22, -1.55);
+      scene.add(showroomCar.group);
+      spinObj = showroomCar.group;
+
+      // Showroom plants & spare glossy tires
+      const tireMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.9 });
+      for (let i = 0; i < 3; i += 1) {
+        const t = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.16, 10, 18), tireMat);
+        t.rotation.x = Math.PI / 2;
+        t.position.set(5.1, 0.18 + i * 0.32, -3.2);
+        t.castShadow = true;
+        scene.add(t);
       }
+      const p1 = buildPottedPlant3D(1.0);
+      p1.position.set(-5.3, 0, 3.6);
+      scene.add(p1);
+      addMarkerRing(0, 1.8, '#dc2626');
+      zones.push({ id: 'garage', label: '6 Arabalık Galeriyi Aç!', x: 0, z: 1.8, radius: 2.4, color: '#dc2626' });
+    } else if (building === 'moda') {
+      const runway = buildPatternedRug3D('#be185d', '#fde047', 2.9, 6.8);
+      runway.position.set(0, 0, -1.0);
+      scene.add(runway);
+      // Side gold stanchions + clothing racks
+      const brass = new THREE.MeshStandardMaterial({ color: '#eab308', metalness: 0.88, roughness: 0.22 });
+      const rackColors = ['#ec4899', '#a855f7', '#06b6d4', '#f59e0b'];
+      for (const rx of [-3.9, 3.9]) {
+        const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.2, 8), brass);
+        bar.rotation.z = Math.PI / 2;
+        bar.position.set(rx, 2.1, -2.8);
+        scene.add(bar);
+        for (const sx of [-1.0, 1.0]) {
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 2.1, 8), brass);
+          post.position.set(rx + sx, 1.05, -2.8);
+          scene.add(post);
+        }
+        for (let g = 0; g < 4; g += 1) {
+          const dress = new THREE.Mesh(
+            new THREE.BoxGeometry(0.36, 1.25, 0.45),
+            new THREE.MeshStandardMaterial({ color: rackColors[(g + (rx > 0 ? 2 : 0)) % 4], roughness: 0.82 })
+          );
+          dress.position.set(rx - 0.66 + g * 0.44, 1.4, -2.8);
+          dress.castShadow = true;
+          scene.add(dress);
+        }
+      }
+      const p1 = buildPottedPlant3D(0.95);
+      p1.position.set(-5.3, 0, 3.5);
+      scene.add(p1);
+      const p2 = buildPottedPlant3D(0.95);
+      p2.position.set(5.3, 0, 3.5);
+      scene.add(p2);
       addMarkerRing(0, -1.8, '#db2777');
       zones.push({ id: 'wardrobe', label: '300 Kıyafetli Dolabı Aç!', x: 0, z: -1.8, radius: 2.4, color: '#db2777' });
     } else if (building === 'yonetici') {
+      const rug = buildPatternedRug3D('#4c1d95', '#e879f9', 5.2, 4.0);
+      rug.position.set(0, 0, -0.8);
+      scene.add(rug);
       const desk = new THREE.Mesh(
-        new THREE.BoxGeometry(3.4, 1.0, 1.3),
-        new THREE.MeshLambertMaterial({ color: '#581c87' })
+        applyBoxWorldUVs(new THREE.BoxGeometry(3.6, 1.05, 1.35), 2.0),
+        new THREE.MeshStandardMaterial({ color: '#3b0764', roughness: 0.3, metalness: 0.5 })
       );
-      desk.position.set(0, 0.5, -3.2);
+      desk.position.set(0, 0.525, -3.3);
+      desk.castShadow = true;
       scene.add(desk);
+      const coreGrp = new THREE.Group();
       const crystal = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.8, 0),
-        new THREE.MeshBasicMaterial({ color: '#c084fc' })
+        new THREE.OctahedronGeometry(0.75, 0),
+        new THREE.MeshPhysicalMaterial({ color: '#c084fc', emissive: '#9333ea', emissiveIntensity: 1.2, roughness: 0.1, metalness: 0.5 })
       );
-      crystal.position.set(0, 2.2, -3.2);
-      scene.add(crystal);
-      spinObj = crystal;
+      coreGrp.add(crystal);
+      const orbit = new THREE.Mesh(
+        new THREE.TorusGeometry(1.12, 0.06, 10, 28),
+        new THREE.MeshBasicMaterial({ color: '#f0abfc' })
+      );
+      orbit.rotation.x = Math.PI / 3;
+      coreGrp.add(orbit);
+      coreGrp.position.set(0, 2.25, -3.3);
+      scene.add(coreGrp);
+      spinObj = coreGrp;
+      const art = buildFramedPainting3D('sunset');
+      art.position.set(0, 3.4, -D / 2 + 0.22);
+      scene.add(art);
       addMarkerRing(0, -1.5, '#7c3aed');
       zones.push({
         id: 'admin',
@@ -764,11 +870,12 @@ export function BuildingInterior3D({
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('resize', onResize);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
-      floorTex.dispose();
+      floorPack.dispose();
+      envTex.dispose();
       disposeObj(scene);
       renderer.dispose();
     };
-  }, [activeOutfit, building, isAdmin, isNight, meta.floor, meta.wall, save.houseBedColor]);
+  }, [activeOutfit, building, isAdmin, isDistrictHouse, isNight, meta.floor, meta.wall, save.houseBedColor]);
 
   const zoneIcon = (id: InteractZone['id']) => {
     if (id === 'door') return <DoorOpen className="w-5 h-5" />;
@@ -842,8 +949,8 @@ export function BuildingInterior3D({
         </div>
       )}
 
-      {/* Mini Decor Panel (inside Ev) */}
-      {decorOpen && building === 'ev' && (
+      {/* Mini Decor Panel (inside main Ev only) */}
+      {decorOpen && building === 'ev' && !isDistrictHouse && (
         <div className="fixed top-16 right-3 z-40 w-68 rounded-3xl bg-white/95 border-2 border-slate-200 shadow-2xl p-4 flex flex-col gap-3">
           <div className="flex items-center justify-between">
             <span className="font-display text-base font-extrabold text-slate-900">Evini Boya & Döşe</span>

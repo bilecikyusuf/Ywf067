@@ -96,7 +96,7 @@ jobs:
           rm -rf android
           npx cap add android
           sed -i 's/minSdkVersion = [0-9]*/minSdkVersion = 22/' android/variables.gradle || true
-          APP_VER=$(node -p "require('./electron-builder.json').extraMetadata.version || '1.9.0'")
+          APP_VER=$(node -p "require('./electron-builder.json').extraMetadata.version || '2.0.0'")
           echo "APP_VER=$APP_VER" >> $GITHUB_ENV
           sed -i "s/versionName \".*\"/versionName \"$APP_VER\"/" android/app/build.gradle || true
           if [ -f public/novaplay-icon.png ]; then
@@ -141,7 +141,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          APP_VER=$(node -p "require('./electron-builder.json').extraMetadata.version || '1.9.0'")
+          APP_VER=$(node -p "require('./electron-builder.json').extraMetadata.version || '2.0.0'")
           RELEASE_TITLE="NovaPlay Launcher v${APP_VER} - Indir (Windows EXE, Pardus ve Android APK)"
           RELEASE_NOTES="NovaPlay Launcher v${APP_VER}: 4 oyunluk baslatici (Sayi Arenasi, Sayi Kralligi 3D, Serbest Dunya 3D ve Kilitli Oda 3D - 100 Oda). Arkadaslar listesi, acik sunucular, cevrimici birlikte oynama, yenilenen PBR 3D grafikler ve masaustu dogrudan kisayollari dahil."
           FILES=$(find artifacts -type f \( -name '*.exe' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.apk' \))

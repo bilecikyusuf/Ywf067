@@ -38,13 +38,22 @@ import {
   setFastMaterialsMode,
   type CritterKind,
 } from '../rpg/world3d/builders';
-import { createWorldPbrTextures } from '../rpg/world3d/pbrTextures';
 import {
+  applyBoxWorldUVs,
+  applyCylWorldUVs,
+  createWorldPbrTextures,
+} from '../rpg/world3d/pbrTextures';
+import {
+  buildCoastalRock3D,
   buildDetailedHouse3D,
   buildDetailedTree3D,
+  buildFlowerBed3D,
   buildGuardianMonster3D,
+  buildHedgeRow3D,
+  buildParkBench3D,
   buildPlazaFountain3D,
   buildSculptedCar3D,
+  buildSkyDome3D,
   buildStreetLamp3D,
 } from './serbestModels3D';
 import { createDefaultHero, loadRpgHero } from '../../utils/rpgStorage';
@@ -118,6 +127,9 @@ interface NearbyPrompt {
   kind: 'building' | 'monster';
   label: string;
   buildingKind?: BuildingKind;
+  customTitle?: string;
+  customWallColor?: string;
+  isDistrictHouse?: boolean;
   monsterName?: string;
   monsterColor?: string;
 }
@@ -133,8 +145,8 @@ const BLOCK_PALETTE = [
   { id: 'pink', label: 'Pembe', hex: '#ec4899' },
 ];
 
-const BLOCK_STORAGE_KEY = 'serbest_dunya_blocks_v1';
-const ISLAND_RADIUS = 30;
+const BLOCK_STORAGE_KEY = 'serbest_dunya_blocks_v2';
+const ISLAND_RADIUS = 34;
 
 function loadBlocks(): PlacedBlock[] {
   try {
@@ -146,12 +158,7 @@ function loadBlocks(): PlacedBlock[] {
   } catch {
     // ignore storage errors
   }
-  return [
-    { x: 6, y: 0, z: 12, color: '#ef4444' },
-    { x: 7, y: 0, z: 12, color: '#facc15' },
-    { x: 8, y: 0, z: 12, color: '#4ade80' },
-    { x: 7, y: 1, z: 12, color: '#38bdf8' },
-  ];
+  return [];
 }
 
 function saveBlocks(blocks: PlacedBlock[]): void {
@@ -198,6 +205,11 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
     null | 'online' | 'account' | 'wardrobe' | 'quests' | 'garage' | 'districts' | 'admin' | 'patchNotes'
   >(null);
   const [interiorBuilding, setInteriorBuilding] = useState<BuildingKind | null>(null);
+  const [interiorCustom, setInteriorCustom] = useState<{
+    title?: string;
+    wallColor?: string;
+    isDistrictHouse?: boolean;
+  } | null>(null);
   const [quizState, setQuizState] = useState<
     null | { mode: 'solo' | 'monster'; monsterName?: string; monsterColor?: string }
   >(null);
@@ -395,15 +407,15 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
     });
   };
 
-  // Building definitions (all 6 core buildings in Village + Sea Beach!)
+  // Building definitions (spacious coastal town lots framed by avenues, sidewalks & hedges!)
   const buildings = useMemo<BuildingSpec[]>(
     () => [
-      { id: 'home', kind: 'ev', label: serbest.data.houseName || 'Benim Evim', x: -11, z: -7, w: 6, h: 4.2, d: 5.2, wallColor: serbest.data.houseWallColor, roofColor: serbest.data.houseRoofColor, doorZ: -7 + 2.6 + 1.55 },
-      { id: 'school', kind: 'okul', label: 'Soru Arenası', x: 11, z: -7, w: 7.4, h: 4.6, d: 5.6, wallColor: '#dbeafe', roofColor: '#2563eb', doorZ: -7 + 2.8 + 1.55 },
-      { id: 'hall', kind: 'belediye', label: 'Görev Evi', x: 0, z: -16, w: 7.8, h: 5.0, d: 5.4, wallColor: '#fef3c7', roofColor: '#d97706', doorZ: -16 + 2.7 + 1.55 },
-      { id: 'garage', kind: 'galeri', label: 'Araba Galerisi', x: 15, z: 7, w: 6.4, h: 3.8, d: 5.0, wallColor: '#fee2e2', roofColor: '#dc2626', doorZ: 7 + 2.5 + 1.55 },
-      { id: 'boutique', kind: 'moda', label: 'Moda Evi (300)', x: -15, z: 7, w: 6.0, h: 4.0, d: 5.0, wallColor: '#fce7f3', roofColor: '#db2777', doorZ: 7 + 2.5 + 1.55 },
-      { id: 'admin', kind: 'yonetici', label: 'Kurucu Kulesi (Ywf067)', x: -19, z: -16, w: 5.2, h: 6.2, d: 5.2, wallColor: '#ede9fe', roofColor: '#7c3aed', doorZ: -16 + 2.6 + 1.55 },
+      { id: 'home', kind: 'ev', label: serbest.data.houseName || 'Benim Evim', x: -13.5, z: -10.5, w: 6.2, h: 4.2, d: 5.4, wallColor: serbest.data.houseWallColor || '#e4d9c5', roofColor: serbest.data.houseRoofColor || '#b9382c', doorZ: -10.5 + 2.7 + 1.55 },
+      { id: 'school', kind: 'okul', label: 'Soru Arenası', x: 13.5, z: -10.5, w: 7.4, h: 4.6, d: 5.6, wallColor: '#d0dfe9', roofColor: '#1e4f91', doorZ: -10.5 + 2.8 + 1.55 },
+      { id: 'hall', kind: 'belediye', label: 'Görev Evi', x: 0, z: -20.5, w: 8.0, h: 5.2, d: 5.6, wallColor: '#e6d8bc', roofColor: '#b45309', doorZ: -20.5 + 2.8 + 1.55 },
+      { id: 'garage', kind: 'galeri', label: 'Araba Galerisi', x: 15.5, z: 11.0, w: 6.6, h: 3.9, d: 5.2, wallColor: '#d5dbe2', roofColor: '#9f1239', doorZ: 11.0 + 2.6 + 1.55 },
+      { id: 'boutique', kind: 'moda', label: 'Moda Evi (300)', x: -15.5, z: 11.0, w: 6.2, h: 4.1, d: 5.2, wallColor: '#e8d4df', roofColor: '#9d174d', doorZ: 11.0 + 2.6 + 1.55 },
+      { id: 'admin', kind: 'yonetici', label: 'Kurucu Kulesi (Ywf067)', x: -21.5, z: -18.5, w: 5.2, h: 6.2, d: 5.2, wallColor: '#d7d0e6', roofColor: '#5b21b6', doorZ: -18.5 + 2.6 + 1.55 },
     ],
     [serbest.data.houseName, serbest.data.houseRoofColor, serbest.data.houseWallColor]
   );
@@ -430,7 +442,7 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
 
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 0.96;
     renderer.setPixelRatio(isFast ? 1 : Math.min(window.devicePixelRatio || 1, 1.75));
     renderer.shadowMap.enabled = !isFast;
     if (!isFast) renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -444,35 +456,41 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
     const pbrTex = createWorldPbrTextures(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#68b7f5');
-    scene.fog = new THREE.FogExp2('#b6e0fc', 0.0038);
+    scene.background = new THREE.Color('#3b82d6');
+    scene.fog = new THREE.FogExp2('#b4d9f7', 0.0021);
+
+    // Rich vertical gradient sky dome
+    const skyDome = buildSkyDome3D();
+    scene.add(skyDome.mesh);
 
     const pmremGen = new THREE.PMREMGenerator(renderer);
     const envTex = pmremGen.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environment = envTex;
+    scene.environmentIntensity = 0.24;
     pmremGen.dispose();
 
-    const camera = new THREE.PerspectiveCamera(48, viewportW / viewportH, 0.2, 560);
+    const camera = new THREE.PerspectiveCamera(48, viewportW / viewportH, 0.2, 600);
     camera.position.set(0, 12.5, 22);
 
-    const hemi = new THREE.HemisphereLight('#e0f2fe', '#3a7a42', 0.92);
+    const hemi = new THREE.HemisphereLight('#cfe8ff', '#2a4d2c', 0.52);
     scene.add(hemi);
-    const sunLight = new THREE.DirectionalLight('#fff6e0', 1.85);
-    sunLight.position.set(28, 42, 22);
+    const sunLight = new THREE.DirectionalLight('#fff2d4', 2.05);
+    sunLight.position.set(32, 46, 26);
     sunLight.castShadow = !isFast;
     if (sunLight.castShadow) {
-      sunLight.shadow.mapSize.set(1024, 1024);
+      sunLight.shadow.mapSize.set(2048, 2048);
       sunLight.shadow.camera.near = 6;
-      sunLight.shadow.camera.far = 110;
-      sunLight.shadow.camera.left = -38;
-      sunLight.shadow.camera.right = 38;
-      sunLight.shadow.camera.top = 38;
-      sunLight.shadow.camera.bottom = -38;
-      sunLight.shadow.bias = -0.0005;
+      sunLight.shadow.camera.far = 135;
+      sunLight.shadow.camera.left = -44;
+      sunLight.shadow.camera.right = 44;
+      sunLight.shadow.camera.top = 44;
+      sunLight.shadow.camera.bottom = -44;
+      sunLight.shadow.bias = -0.0002;
+      sunLight.shadow.normalBias = 0.045;
     }
     scene.add(sunLight);
-    const rimLight = new THREE.DirectionalLight('#93c5fd', 0.45);
-    rimLight.position.set(-24, 16, -24);
+    const rimLight = new THREE.DirectionalLight('#93c5fd', 0.28);
+    rimLight.position.set(-28, 18, -26);
     scene.add(rimLight);
 
     // Sky Sun & Moon orbs + twinkling night stars
@@ -502,69 +520,233 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
     const stars = new THREE.Points(starGeo, starMat);
     scene.add(stars);
 
-    // Surrounding PBR Shimmering Ocean with Caustics!
-    const oceanGeo = new THREE.PlaneGeometry(680, 680, 28, 28);
+    // Deep Mediterranean Ocean + Animated Coastal Foam Ring
+    const oceanGeo = new THREE.PlaneGeometry(760, 760, 24, 24);
     const oceanMat = new THREE.MeshStandardMaterial({
-      color: '#0284c7',
+      color: '#0369a1',
       map: pbrTex.waterCaustics,
-      roughness: 0.14,
-      metalness: 0.35,
-      emissive: '#075985',
-      emissiveIntensity: 0.25,
+      roughness: 0.16,
+      metalness: 0.28,
+      emissive: '#082f49',
+      emissiveIntensity: 0.18,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.95,
     });
     const ocean = new THREE.Mesh(oceanGeo, oceanMat);
     ocean.rotation.x = -Math.PI / 2;
-    ocean.position.y = -0.85;
+    ocean.position.y = -0.88;
     scene.add(ocean);
 
-    // Warm golden sandy beach ring around main island
-    const beach = new THREE.Mesh(
-      new THREE.CylinderGeometry(ISLAND_RADIUS + 4.8, ISLAND_RADIUS + 8.5, 1.4, 48),
-      new THREE.MeshStandardMaterial({ color: '#f3d48b', roughness: 0.92, metalness: 0.0 })
+    const foamRing = new THREE.Mesh(
+      new THREE.RingGeometry(ISLAND_RADIUS + 4.8, ISLAND_RADIUS + 6.4, 56),
+      new THREE.MeshBasicMaterial({
+        color: '#e0f2fe',
+        transparent: true,
+        opacity: 0.42,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
     );
-    beach.position.y = -0.7;
+    foamRing.rotation.x = -Math.PI / 2;
+    foamRing.position.y = -0.82;
+    scene.add(foamRing);
+
+    // Warm golden sandy cove ring around main island (top strictly at y = -0.18, ZERO Z-fighting!)
+    const beachGeo = applyCylWorldUVs(
+      new THREE.CylinderGeometry(ISLAND_RADIUS + 4.4, ISLAND_RADIUS + 8.8, 1.0, 56),
+      6.0
+    );
+    const beach = new THREE.Mesh(
+      beachGeo,
+      new THREE.MeshStandardMaterial({
+        color: '#ffffff',
+        map: pbrTex.sandAlbedo,
+        normalMap: pbrTex.sandNormal,
+        normalScale: new THREE.Vector2(0.45, 0.45),
+        roughness: 0.94,
+        metalness: 0.0,
+      })
+    );
+    beach.position.y = -0.68;
     beach.receiveShadow = true;
     scene.add(beach);
 
-    // Main PBR Lush Meadow Island with blade albedo & bump!
+    // Coastal granite rim boulders for natural shoreline silhouette
+    for (let r = 0; r < 14; r += 1) {
+      const ang = (r / 14) * Math.PI * 2 + 0.12;
+      if (Math.abs(Math.cos(ang)) < 0.22 && Math.sin(ang) > 0.72) continue; // keep pier clear
+      const rock = buildCoastalRock3D(0.9 + (r % 3) * 0.45);
+      const rad = ISLAND_RADIUS + 2.2 + (r % 2) * 1.1;
+      rock.position.set(Math.cos(ang) * rad, -0.18, Math.sin(ang) * rad);
+      rock.rotation.y = r * 1.7;
+      scene.add(rock);
+    }
+
+    // Main PBR Rich Emerald Meadow Island (solid cylinder with top cleanly at y = 0.00!)
     const groundMat = new THREE.MeshStandardMaterial({
       color: '#ffffff',
       map: pbrTex.grassAlbedo,
-      bumpMap: pbrTex.grassBump,
-      bumpScale: 0.08,
-      roughness: 0.88,
-      metalness: 0.02,
+      normalMap: pbrTex.grassNormal,
+      normalScale: new THREE.Vector2(0.42, 0.42),
+      roughness: 0.92,
+      metalness: 0.0,
     });
-    const ground = new THREE.Mesh(new THREE.CircleGeometry(ISLAND_RADIUS, 48), groundMat);
-    ground.rotation.x = -Math.PI / 2;
+    const groundGeo = applyCylWorldUVs(
+      new THREE.CylinderGeometry(ISLAND_RADIUS, ISLAND_RADIUS + 0.45, 0.38, 56),
+      6.5
+    );
+    const ground = new THREE.Mesh(groundGeo, groundMat);
+    ground.position.y = -0.19;
     ground.receiveShadow = true;
     scene.add(ground);
 
-    // Ornate Central Marble Plaza + Fountain!
-    const plaza = new THREE.Mesh(
-      new THREE.CylinderGeometry(5.6, 5.9, 0.08, 32),
-      new THREE.MeshStandardMaterial({ color: '#cbd5e1', map: pbrTex.cobblestone, roughness: 0.72, metalness: 0.04 })
-    );
-    plaza.position.set(0, 0.04, 1);
-    plaza.receiveShadow = true;
-    scene.add(plaza);
+    // Shared Stone Curb, Sidewalk & Cobblestone Materials (all normal-mapped & world-scaled!)
+    const curbMat = new THREE.MeshStandardMaterial({
+      color: '#a39e94',
+      map: pbrTex.stuccoWall,
+      normalMap: pbrTex.stuccoNormal,
+      normalScale: new THREE.Vector2(0.35, 0.35),
+      roughness: 0.84,
+      metalness: 0.03,
+    });
+    const sidewalkMat = new THREE.MeshStandardMaterial({
+      color: '#ded8cc',
+      map: pbrTex.cobblestone,
+      normalMap: pbrTex.cobblestoneNormal,
+      normalScale: new THREE.Vector2(0.65, 0.65),
+      roughness: 0.8,
+      metalness: 0.02,
+    });
+    const roadMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      map: pbrTex.asphalt,
+      normalMap: pbrTex.asphaltNormal,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughness: 0.88,
+      metalness: 0.03,
+    });
+    const stripeMat = new THREE.MeshStandardMaterial({
+      color: '#e5e7eb',
+      roughness: 0.78,
+      metalness: 0.0,
+    });
+
+    // Raised Central Circular Town Square Plaza + Stone Curb + Tiered Fountain!
+    const plazaCurbGeo = applyCylWorldUVs(new THREE.CylinderGeometry(6.95, 7.25, 0.16, 48), 3.0);
+    const plazaCurb = new THREE.Mesh(plazaCurbGeo, curbMat);
+    plazaCurb.position.set(0, 0.08, 0);
+    plazaCurb.receiveShadow = true;
+    scene.add(plazaCurb);
+
+    const plazaDeckGeo = applyCylWorldUVs(new THREE.CylinderGeometry(6.58, 6.68, 0.19, 48), 2.4);
+    const plazaDeck = new THREE.Mesh(plazaDeckGeo, sidewalkMat);
+    plazaDeck.position.set(0, 0.095, 0);
+    plazaDeck.receiveShadow = true;
+    scene.add(plazaDeck);
+
     const fountain = buildPlazaFountain3D(pbrTex);
-    fountain.group.position.set(0, 0.05, 1);
+    fountain.group.position.set(0, 0.19, 0);
     scene.add(fountain.group);
 
-    // Wooden Plank Pier with Support Pilings + Detailed Sailboat
-    const woodDeckMat = new THREE.MeshStandardMaterial({ color: '#9a6842', map: pbrTex.woodDeck, roughness: 0.78 });
-    const postMat = new THREE.MeshStandardMaterial({ color: '#4b2e1e', map: pbrTex.bark, roughness: 0.88 });
-    const pier = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.28, 13), woodDeckMat);
-    pier.position.set(0, 0.14, ISLAND_RADIUS + 3.2);
+    // Park Benches & Stone Flower Planters framing the Central Square!
+    const benchAngles = [Math.PI * 0.25, Math.PI * 0.75, -Math.PI * 0.25, -Math.PI * 0.75];
+    benchAngles.forEach((a) => {
+      const bench = buildParkBench3D();
+      bench.position.set(Math.cos(a) * 5.05, 0.19, Math.sin(a) * 5.05);
+      bench.rotation.y = Math.atan2(-Math.cos(a), -Math.sin(a));
+      scene.add(bench);
+
+      const bed = buildFlowerBed3D(pbrTex);
+      bed.position.set(Math.cos(a) * 8.45, 0, Math.sin(a) * 8.45);
+      bed.rotation.y = -a + Math.PI / 2;
+      scene.add(bed);
+    });
+
+    // Clean Non-Overlapping Segmented Asphalt Avenues + Sidewalk Curbs + Crisp 3D Painted Markings!
+    const buildAvenue = (dirX: number, dirZ: number, len: number) => {
+      const startDist = 7.05;
+      const cx = dirX * (startDist + len / 2);
+      const cz = dirZ * (startDist + len / 2);
+      const isHorizontal = Math.abs(dirX) > 0.5;
+      const g = new THREE.Group();
+
+      const roadGeo = applyBoxWorldUVs(new THREE.BoxGeometry(4.4, 0.06, len), 2.8);
+      const road = new THREE.Mesh(roadGeo, roadMat);
+      road.position.y = 0.03;
+      road.receiveShadow = true;
+      g.add(road);
+
+      // Raised flanking stone sidewalks (exact 1:1 world-meter cobblestone UVs — ZERO stretching!)
+      for (const sx of [-2.85, 2.85]) {
+        const swGeo = applyBoxWorldUVs(new THREE.BoxGeometry(1.3, 0.14, len), 2.2);
+        const sw = new THREE.Mesh(swGeo, sidewalkMat);
+        sw.position.set(sx, 0.07, 0);
+        sw.receiveShadow = true;
+        g.add(sw);
+      }
+
+      // Crisp 3D shoulder lines along full avenue length
+      for (const lx of [-2.02, 2.02]) {
+        const lineGeo = new THREE.BoxGeometry(0.11, 0.016, Math.max(0.5, len - 0.3));
+        const line = new THREE.Mesh(lineGeo, stripeMat);
+        line.position.set(lx, 0.068, 0);
+        g.add(line);
+      }
+
+      // Clean white pedestrian zebra crosswalk stripes right outside the central plaza
+      for (let s = -1.5; s <= 1.5; s += 0.75) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.016, 1.35), stripeMat);
+        bar.position.set(s, 0.068, -len / 2 + 1.15);
+        g.add(bar);
+      }
+
+      // Uniform crisp 3D dashed center lane lines past the crosswalk
+      for (let z = -len / 2 + 3.0; z < len / 2 - 1.0; z += 3.0) {
+        const dashLen = Math.min(1.45, len / 2 - 0.5 - z);
+        if (dashLen < 0.4) continue;
+        const dash = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.016, dashLen), stripeMat);
+        dash.position.set(0, 0.068, z + dashLen / 2);
+        g.add(dash);
+      }
+
+      g.position.set(cx, 0, cz);
+      if (isHorizontal) g.rotation.y = dirX > 0 ? Math.PI / 2 : -Math.PI / 2;
+      else g.rotation.y = dirZ > 0 ? 0 : Math.PI;
+      scene.add(g);
+    };
+
+    buildAvenue(0, 1, 22.8);  // South avenue to wooden pier
+    buildAvenue(0, -1, 12.2); // North avenue to Görev Evi
+    buildAvenue(1, 0, 21.5);  // East avenue
+    buildAvenue(-1, 0, 21.5); // West avenue
+
+    // Wooden Plank Pier with Support Pilings + Detailed Sailboat (world-scaled wood grain + normal map!)
+    const woodDeckMat = new THREE.MeshStandardMaterial({
+      color: '#d9be9f',
+      map: pbrTex.woodDeck,
+      normalMap: pbrTex.woodNormal,
+      normalScale: new THREE.Vector2(0.7, 0.7),
+      roughness: 0.82,
+    });
+    const postMat = new THREE.MeshStandardMaterial({
+      color: '#6e4a30',
+      map: pbrTex.bark,
+      normalMap: pbrTex.barkNormal,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughness: 0.9,
+    });
+    const pierGeo = applyBoxWorldUVs(new THREE.BoxGeometry(4.8, 0.28, 13.5), 2.4);
+    const pier = new THREE.Mesh(pierGeo, woodDeckMat);
+    pier.position.set(0, 0.14, ISLAND_RADIUS + 3.4);
     pier.receiveShadow = true;
     pier.castShadow = true;
     scene.add(pier);
-    for (const px of [-2.0, 2.0]) {
+    for (const px of [-2.1, 2.1]) {
       for (const pz of [ISLAND_RADIUS - 1, ISLAND_RADIUS + 4, ISLAND_RADIUS + 9]) {
-        const piling = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 1.8, 10), postMat);
+        const piling = new THREE.Mesh(
+          applyCylWorldUVs(new THREE.CylinderGeometry(0.18, 0.22, 1.8, 10), 1.4),
+          postMat
+        );
         piling.position.set(px, -0.1, pz);
         scene.add(piling);
       }
@@ -573,7 +755,7 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
     const boat = new THREE.Group();
     const hull = new THREE.Mesh(
       new THREE.BoxGeometry(3.2, 0.9, 6.4),
-      new THREE.MeshPhysicalMaterial({ color: '#b91c1c', roughness: 0.28, metalness: 0.2, clearcoat: 0.8 })
+      new THREE.MeshPhysicalMaterial({ color: '#991b1b', roughness: 0.3, metalness: 0.18, clearcoat: 0.7 })
     );
     hull.position.y = 0.22;
     boat.add(hull);
@@ -582,7 +764,7 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
     boat.add(deck);
     const cabinBoat = new THREE.Mesh(
       new THREE.BoxGeometry(1.9, 0.8, 2.0),
-      new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.35 })
+      new THREE.MeshStandardMaterial({ color: '#e5e0d5', roughness: 0.48 })
     );
     cabinBoat.position.set(0, 1.05, -0.6);
     boat.add(cabinBoat);
@@ -591,7 +773,7 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
     boat.add(mast);
     const sail = new THREE.Mesh(
       new THREE.ConeGeometry(2.2, 4.0, 3),
-      new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.72, side: THREE.DoubleSide })
+      new THREE.MeshStandardMaterial({ color: '#ece7dc', roughness: 0.78, side: THREE.DoubleSide })
     );
     sail.position.set(0.35, 3.2, 0.8);
     sail.scale.set(0.12, 1, 1);
@@ -599,31 +781,17 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
     boat.position.set(10.5, -0.45, ISLAND_RADIUS + 11.5);
     scene.add(boat);
 
-    // PBR Textured Asphalt Cross Roads + Wrought-Iron Streetlamps!
-    const roadMat = new THREE.MeshStandardMaterial({
-      color: '#ffffff',
-      map: pbrTex.asphalt,
-      roughness: 0.84,
-      metalness: 0.05,
-    });
-    const roadEW = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.06, ISLAND_RADIUS * 1.82), roadMat);
-    roadEW.rotation.y = Math.PI / 2;
-    roadEW.position.set(0, 0.03, 1);
-    roadEW.receiveShadow = true;
-    scene.add(roadEW);
-    const roadNS = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.06, ISLAND_RADIUS * 1.82), roadMat);
-    roadNS.position.set(0, 0.03, 1);
-    roadNS.receiveShadow = true;
-    scene.add(roadNS);
-
+    // Wrought-Iron Streetlamps neatly aligned along sidewalks
     const lampGlowMat = new THREE.MeshStandardMaterial({
       color: '#fef08a',
       emissive: '#fbbf24',
-      emissiveIntensity: 1.4,
-      roughness: 0.2,
+      emissiveIntensity: 0.35,
+      roughness: 0.25,
     });
     const lampCoords: [number, number][] = [
-      [-6.5, 4.5], [6.5, 4.5], [-6.5, -2.5], [6.5, -2.5], [-18, 4.5], [18, 4.5], [3.8, 16], [-3.8, 16],
+      [-6.8, 3.2], [6.8, 3.2], [-6.8, -3.2], [6.8, -3.2],
+      [-16.5, 3.2], [16.5, 3.2], [3.2, 16.5], [-3.2, 16.5],
+      [3.2, -13.5], [-3.2, -13.5],
     ];
     for (const [lx, lz] of lampCoords) {
       const lamp = buildStreetLamp3D(lampGlowMat);
@@ -634,7 +802,8 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
     // Track glowing building window materials so they adapt to Day / Sunset / Night!
     const windowMats: THREE.MeshStandardMaterial[] = [];
 
-    // Build ALL 6 Brand-New Detailed Enterable Core Buildings!
+    // Build ALL 6 Brand-New Enterable Core Town Buildings + Cobblestone Front Walkways & Manicured Yard Hedges!
+    const allBuildings: (BuildingSpec & { isDistrictHouse?: boolean })[] = [...buildings];
     for (const b of buildings) {
       const mesh = buildDetailedHouse3D(b.w, b.h, b.d, b.wallColor, b.roofColor, windowMats, pbrTex, {
         hasChimney: b.kind !== 'yonetici',
@@ -643,6 +812,25 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
       });
       mesh.position.set(b.x, 0, b.z);
       scene.add(mesh);
+
+      // Connect every house porch cleanly down to the avenue/sidewalk with a stone walkway
+      const targetZ = b.z < 0 ? Math.min(b.z + b.d / 2 + 6.5, -2.9) : b.z + b.d / 2 + 2.6;
+      const walkStart = b.z + b.d / 2 + 1.1;
+      const walkLen = Math.max(1.4, Math.abs(targetZ - walkStart));
+      const walkGeo = applyBoxWorldUVs(new THREE.BoxGeometry(2.1, 0.08, walkLen), 2.1);
+      const walk = new THREE.Mesh(walkGeo, sidewalkMat);
+      walk.position.set(b.x, 0.04, (walkStart + targetZ) / 2);
+      walk.receiveShadow = true;
+      scene.add(walk);
+
+      // Decorative front yard hedges framing the house corners
+      if (b.kind !== 'belediye') {
+        for (const sx of [-1, 1]) {
+          const hedge = buildHedgeRow3D(2.1);
+          hedge.position.set(b.x + sx * (b.w / 2 - 0.3), 0, b.z + b.d / 2 + 1.25);
+          scene.add(hedge);
+        }
+      }
     }
 
     // Build Unlocked Procedural City Districts (Infinite Expansion!)
@@ -655,41 +843,149 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
       phase: number;
     }[] = [];
 
+    // Shared boardwalk bridge materials (shore-to-shore over water ONLY — never crosses inside islands!)
+    const bridgeRailMat = new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.8 });
+    const buildShoreBridge = (
+      ax: number,
+      az: number,
+      aRadius: number,
+      bx: number,
+      bz: number,
+      bRadius: number
+    ) => {
+      const vx = bx - ax;
+      const vz = bz - az;
+      const fullDist = Math.hypot(vx, vz);
+      if (fullDist < aRadius + bRadius - 0.5) return;
+      const nx = vx / fullDist;
+      const nz = vz / fullDist;
+      // Start just on shoreline A and end just on shoreline B (zero overlap with island centers!)
+      const startX = ax + nx * (aRadius - 0.6);
+      const startZ = az + nz * (aRadius - 0.6);
+      const endX = bx - nx * (bRadius - 0.6);
+      const endZ = bz - nz * (bRadius - 0.6);
+      const span = Math.hypot(endX - startX, endZ - startZ);
+      if (span <= 0.8) return;
+
+      const bridgeGroup = new THREE.Group();
+      const deckGeo = applyBoxWorldUVs(new THREE.BoxGeometry(3.6, 0.22, span), 2.4);
+      const deck = new THREE.Mesh(deckGeo, woodDeckMat);
+      deck.position.y = 0.04;
+      deck.receiveShadow = true;
+      bridgeGroup.add(deck);
+
+      // Wooden side rails & support pilings along the water span
+      for (const sx of [-1.68, 1.68]) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, span), bridgeRailMat);
+        rail.position.set(sx, 0.85, 0);
+        bridgeGroup.add(rail);
+        const postCount = Math.max(2, Math.floor(span / 4) + 1);
+        for (let p = 0; p < postCount; p += 1) {
+          const pz = -span / 2 + (p / (postCount - 1)) * span;
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 1.8, 8), postMat);
+          post.position.set(sx, 0.1, pz);
+          bridgeGroup.add(post);
+        }
+      }
+
+      bridgeGroup.position.set((startX + endX) / 2, 0.02, (startZ + endZ) / 2);
+      bridgeGroup.rotation.y = Math.atan2(endX - startX, endZ - startZ);
+      scene.add(bridgeGroup);
+    };
+
     const maxVisible = Math.min(serbest.data.unlockedDistrict, 30);
+    const islandCenters: { idx: number; x: number; z: number; r: number }[] = [
+      { idx: 1, x: 0, z: 0, r: ISLAND_RADIUS },
+    ];
     for (let idx = 1; idx <= maxVisible; idx += 1) {
       const dist = getDistrictDef(idx);
       if (idx >= 2) {
+        const distBeachGeo = applyCylWorldUVs(new THREE.CylinderGeometry(18.2, 20.6, 0.9, 32), 6.0);
+        const distBeach = new THREE.Mesh(
+          distBeachGeo,
+          new THREE.MeshStandardMaterial({
+            color: '#ffffff',
+            map: pbrTex.sandAlbedo,
+            normalMap: pbrTex.sandNormal,
+            normalScale: new THREE.Vector2(0.45, 0.45),
+            roughness: 0.94,
+          })
+        );
+        distBeach.position.set(dist.centerX, -0.63, dist.centerZ);
+        distBeach.receiveShadow = true;
+        scene.add(distBeach);
+
+        const padGeo = applyCylWorldUVs(new THREE.CylinderGeometry(16, 16.4, 0.38, 36), 6.0);
         const pad = new THREE.Mesh(
-          new THREE.CylinderGeometry(16, 18.8, 1.35, 32),
+          padGeo,
           new THREE.MeshStandardMaterial({
             color: dist.groundHex,
             map: pbrTex.grassAlbedo,
-            roughness: 0.88,
+            normalMap: pbrTex.grassNormal,
+            normalScale: new THREE.Vector2(0.42, 0.42),
+            roughness: 0.9,
           })
         );
-        pad.position.set(dist.centerX, -0.65, dist.centerZ);
+        pad.position.set(dist.centerX, -0.19, dist.centerZ);
         pad.receiveShadow = true;
         scene.add(pad);
 
-        // Connecting road bridge from main island!
-        const dx = dist.centerX;
-        const dz = dist.centerZ;
-        const len = Math.hypot(dx, dz);
-        const bridge = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.25, len), roadMat);
-        bridge.position.set(dx / 2, 0.08, dz / 2);
-        bridge.rotation.y = Math.atan2(dx, dz);
-        bridge.receiveShadow = true;
-        scene.add(bridge);
+        // Shore-to-shore wooden boardwalk bridge to the nearest already-placed island (never crosses main world!)
+        let nearest = islandCenters[0];
+        let bestD = Math.hypot(dist.centerX - nearest.x, dist.centerZ - nearest.z);
+        for (const ic of islandCenters) {
+          const d = Math.hypot(dist.centerX - ic.x, dist.centerZ - ic.z);
+          if (d < bestD) {
+            bestD = d;
+            nearest = ic;
+          }
+        }
+        buildShoreBridge(nearest.x, nearest.z, nearest.r, dist.centerX, dist.centerZ, 16);
+        islandCenters.push({ idx, x: dist.centerX, z: dist.centerZ, r: 16 });
 
-        // Detailed villas in each unlocked district!
+        // Detailed ENTERABLE villas in every unlocked district!
+        const h1x = dist.centerX - 6;
+        const h1z = dist.centerZ - 4;
         const h1 = buildDetailedHouse3D(4.6, 3.6, 4.4, '#f8fafc', dist.themeColor, windowMats, pbrTex);
-        h1.position.set(dist.centerX - 6, 0, dist.centerZ - 4);
+        h1.position.set(h1x, 0, h1z);
         scene.add(h1);
+        allBuildings.push({
+          id: `dist_${idx}_h1`,
+          kind: 'ev',
+          label: `${dist.name} Villası`,
+          x: h1x,
+          z: h1z,
+          w: 4.6,
+          h: 3.6,
+          d: 4.4,
+          wallColor: '#f8fafc',
+          roofColor: dist.themeColor,
+          doorZ: h1z + 2.2 + 1.55,
+          isDistrictHouse: true,
+        });
+
+        const h2x = dist.centerX + 6;
+        const h2z = dist.centerZ - 5;
         const h2 = buildDetailedHouse3D(4.2, 4.8, 4.2, '#f1f5f9', dist.accentHex, windowMats, pbrTex, {
           hasAwning: true,
+          awningColor: dist.accentHex,
         });
-        h2.position.set(dist.centerX + 6, 0, dist.centerZ - 5);
+        h2.position.set(h2x, 0, h2z);
         scene.add(h2);
+        allBuildings.push({
+          id: `dist_${idx}_h2`,
+          kind: 'ev',
+          label: `${dist.name} Konağı`,
+          x: h2x,
+          z: h2z,
+          w: 4.2,
+          h: 4.8,
+          d: 4.2,
+          wallColor: '#f1f5f9',
+          roofColor: dist.accentHex,
+          doorZ: h2z + 2.1 + 1.55,
+          isDistrictHouse: true,
+        });
       }
 
       // Upgraded Armored Elemental Guardian Monster!
@@ -708,14 +1004,15 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
       });
     }
 
-    // Lush Multi-Tier Oak & Pine Perimeter Forest!
-    for (let i = 0; i < 18; i += 1) {
-      const a = (i / 18) * Math.PI * 2 + 0.18;
-      if (Math.abs(Math.cos(a)) < 0.24 && Math.sin(a) > 0.68) continue; // keep pier clear
-      const r = 24.4 + (i % 2) * 2.6;
+    // Lush Multi-Tier Oak & Pine Forest Ring (rich deep greens framing town!)
+    for (let i = 0; i < 22; i += 1) {
+      const a = (i / 22) * Math.PI * 2 + 0.14;
+      if (Math.abs(Math.cos(a)) < 0.22 && Math.sin(a) > 0.68) continue; // keep pier clear
+      if (Math.abs(Math.sin(a)) < 0.18 && Math.abs(Math.cos(a)) > 0.72) continue; // keep E/W avenues clear
+      const r = 27.6 + (i % 2) * 2.8;
       const tree = buildDetailedTree3D(i % 2 === 0 ? 'oak' : 'pine', pbrTex, i % 4);
       tree.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
-      const sc = 0.88 + (i % 3) * 0.16;
+      const sc = 0.92 + (i % 3) * 0.18;
       tree.scale.setScalar(sc);
       tree.rotation.y = i * 1.1;
       scene.add(tree);
@@ -783,6 +1080,8 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
           m = new THREE.MeshStandardMaterial({
             color: b.color,
             map: pbrTex.voxelBlock,
+            normalMap: pbrTex.voxelNormal,
+            normalScale: new THREE.Vector2(0.75, 0.75),
             roughness: 0.52,
             metalness: b.color === '#facc15' || b.color === '#38bdf8' ? 0.38 : 0.05,
           });
@@ -855,7 +1154,7 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
       heroRig.group.add(aura);
     }
 
-    const playerPos = new THREE.Vector3(0, 0, 4);
+    const playerPos = new THREE.Vector3(0, 0, 8.8);
     let playerVy = 0;
     let playerFacing = 0;
     heroRig.group.position.copy(playerPos);
@@ -1087,44 +1386,45 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
       moonOrb.position.set(-Math.cos(cycleAngle) * 58, -sunHeight * 42, -55);
 
       if (isNightNow) {
-        scene.background = new THREE.Color('#0a1126');
-        scene.fog = new THREE.FogExp2('#15203b', 0.0072);
+        skyDome.updatePalette('#05091a', '#0c1836', '#1b2b4e');
+        scene.fog = new THREE.FogExp2('#101c33', 0.0046);
         hemi.color.set('#38bdf8');
-        hemi.intensity = 0.42;
-        sunLight.intensity = 0.35;
+        hemi.intensity = 0.34;
+        sunLight.intensity = 0.26;
         starMat.opacity = 0.92;
         lampGlowMat.emissiveIntensity = 2.4;
-        carBuilt.headlightMat.emissiveIntensity = 2.6;
-        for (const wm of windowMats) wm.emissiveIntensity = 1.6;
+        carBuilt.headlightMat.emissiveIntensity = 2.5;
+        for (const wm of windowMats) wm.emissiveIntensity = 1.55;
       } else if (isSunsetNow) {
-        scene.background = new THREE.Color('#f97316');
-        scene.fog = new THREE.FogExp2('#fb923c', 0.0058);
+        skyDome.updatePalette('#312e81', '#c2410c', '#fdba74');
+        scene.fog = new THREE.FogExp2('#e08a56', 0.0036);
         hemi.color.set('#fed7aa');
-        hemi.intensity = 0.85;
-        sunLight.intensity = 1.35;
-        starMat.opacity = 0.22;
-        lampGlowMat.emissiveIntensity = 1.35;
-        carBuilt.headlightMat.emissiveIntensity = 1.4;
-        for (const wm of windowMats) wm.emissiveIntensity = 0.95;
+        hemi.intensity = 0.56;
+        sunLight.intensity = 1.55;
+        starMat.opacity = 0.2;
+        lampGlowMat.emissiveIntensity = 1.45;
+        carBuilt.headlightMat.emissiveIntensity = 1.35;
+        for (const wm of windowMats) wm.emissiveIntensity = 0.85;
       } else {
-        scene.background = new THREE.Color('#68b7f5');
-        scene.fog = new THREE.FogExp2('#b6e0fc', 0.0038);
-        hemi.color.set('#e0f2fe');
-        hemi.intensity = 0.92;
-        sunLight.intensity = 1.85;
+        skyDome.updatePalette('#1d6fd6', '#5ca8f0', '#cbe7ff');
+        scene.fog = new THREE.FogExp2('#b4d9f7', 0.0021);
+        hemi.color.set('#cfe8ff');
+        hemi.intensity = 0.52;
+        sunLight.intensity = 2.05;
         starMat.opacity = 0;
-        lampGlowMat.emissiveIntensity = 0.4;
-        carBuilt.headlightMat.emissiveIntensity = 0.5;
-        for (const wm of windowMats) wm.emissiveIntensity = 0.2;
+        lampGlowMat.emissiveIntensity = 0.25;
+        carBuilt.headlightMat.emissiveIntensity = 0.35;
+        for (const wm of windowMats) wm.emissiveIntensity = 0.06;
       }
 
-      // Animated fountain water jet & scrolling ocean caustics!
+      // Animated fountain water jet & scrolling ocean caustics & shoreline foam!
       fountain.waterJet.scale.set(
         0.92 + Math.sin(elapsed * 9) * 0.1,
-        0.9 + Math.sin(elapsed * 12) * 0.16,
+        0.9 + Math.sin(elapsed * 12) * 0.14,
         0.92 + Math.cos(elapsed * 9) * 0.1
       );
-      pbrTex.waterCaustics.offset.set(elapsed * 0.015, elapsed * 0.01);
+      foamRing.scale.setScalar(1 + Math.sin(elapsed * 1.3) * 0.012);
+      pbrTex.waterCaustics.offset.set(elapsed * 0.014, elapsed * 0.009);
 
       // Police siren animation
       if (carBuilt.sirenRed && carBuilt.sirenBlue) {
@@ -1134,9 +1434,9 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
       }
 
       // Ocean gentle wave bob & sailboat rock
-      ocean.position.y = -0.85 + Math.sin(elapsed * 1.4) * 0.12;
-      boat.position.y = -0.45 + Math.sin(elapsed * 1.8) * 0.18;
-      boat.rotation.z = Math.sin(elapsed * 1.2) * 0.06;
+      ocean.position.y = -0.95 + Math.sin(elapsed * 1.4) * 0.06;
+      boat.position.y = -0.45 + Math.sin(elapsed * 1.8) * 0.16;
+      boat.rotation.z = Math.sin(elapsed * 1.2) * 0.05;
 
       // Player / Car Movement
       let vx = pausedRef.current ? 0 : joyVecRef.current.x;
@@ -1357,11 +1657,18 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
         heroRig.bodyGroup.position.y = Math.sin(elapsed * 3) * 0.04;
       }
 
-      // Check proximity to buildings & monsters for instant "İçeri Gir" / "VS" prompt!
+      // Check proximity to ALL buildings (main island + every unlocked island house!) & monsters!
       let found: NearbyPrompt | null = null;
-      for (const b of buildings) {
-        if (Math.hypot(playerPos.x - b.x, playerPos.z - b.doorZ) < 4.2) {
-          found = { kind: 'building', label: `${b.label} — İçeri Gir`, buildingKind: b.kind };
+      for (const b of allBuildings) {
+        if (Math.hypot(playerPos.x - b.x, playerPos.z - b.doorZ) < 4.4) {
+          found = {
+            kind: 'building',
+            label: `${b.label} — İçeri Gir`,
+            buildingKind: b.kind,
+            customTitle: b.isDistrictHouse ? b.label : undefined,
+            customWallColor: b.isDistrictHouse ? b.wallColor : undefined,
+            isDistrictHouse: b.isDistrictHouse,
+          };
           break;
         }
       }
@@ -1832,6 +2139,15 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
             playTapSound(settings.soundEnabled);
             if (nearby.kind === 'building' && nearby.buildingKind) {
               serbest.trackQuest('q_house', 1);
+              setInteriorCustom(
+                nearby.isDistrictHouse
+                  ? {
+                      title: nearby.customTitle,
+                      wallColor: nearby.customWallColor,
+                      isDistrictHouse: true,
+                    }
+                  : null
+              );
               setInteriorBuilding(nearby.buildingKind);
             } else if (nearby.kind === 'monster') {
               setQuizState({
@@ -2251,6 +2567,9 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
           isNight={timeMode === 'night'}
           isAdmin={serbest.isAdmin}
           soundEnabled={settings.soundEnabled}
+          customTitle={interiorCustom?.title}
+          customWallColor={interiorCustom?.wallColor}
+          isDistrictHouse={interiorCustom?.isDistrictHouse}
           onSleepMorning={() => {
             setTimeMode('day');
             serbest.grantReward({ coins: 8, eps: 2 });
@@ -2267,7 +2586,10 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
           onOpenQuests={() => setActiveModal('quests')}
           onOpenAdmin={() => setActiveModal('admin')}
           onUpdateHouse={serbest.updateHouse}
-          onExit={() => setInteriorBuilding(null)}
+          onExit={() => {
+            setInteriorBuilding(null);
+            setInteriorCustom(null);
+          }}
         />
       )}
 

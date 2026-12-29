@@ -755,7 +755,7 @@ export function SayiKralligiGame({
             <div className="w-full pt-3 border-t border-emerald-200/80 grid grid-cols-3 gap-2 text-xs font-bold tabular-nums text-slate-700">
               <div>Can: {stats.maxHp}</div>
               <div>Güç: {stats.atk}</div>
-              <div>Dünya: {hero.unlockedWorld}/15</div>
+              <div>Dünya: {hero.unlockedWorld}/{RPG_WORLDS.length}</div>
             </div>
           </div>
 
@@ -1086,7 +1086,7 @@ export function SayiKralligiGame({
               if (!isAdmin) return;
               playLevelUpSound(settings.soundEnabled);
               updateHero((prev) => ({ ...prev, unlockedWorld: RPG_WORLDS.length }));
-              flashToast('15 dünyanın tamamı açıldı!');
+              flashToast(`${RPG_WORLDS.length} dünyanın tamamı açıldı!`);
             }}
             onUnlockAllItems={() => {
               if (!isAdmin) return;
@@ -1219,7 +1219,7 @@ export function SayiKralligiGame({
           </div>
         </div>
 
-        {/* Center: Active World Indicator (clickable -> 15 World Portal!) */}
+        {/* Center: Active World Indicator (clickable -> 100 World Portal!) */}
         <button
           type="button"
           onClick={() => setPortalOpen(true)}
@@ -1227,7 +1227,7 @@ export function SayiKralligiGame({
         >
           <Compass className="w-4 h-4" />
           <span>
-            {currentWorld.id}/15 · {currentWorld.name}
+            {currentWorld.id}/{RPG_WORLDS.length} · {currentWorld.name}
           </span>
         </button>
 
@@ -1531,7 +1531,7 @@ export function SayiKralligiGame({
         onClose={() => setQuestDialogOpen(false)}
       />
 
-      {/* 15-World Portal Modal */}
+      {/* 100-World Portal Modal */}
       <PortalModal
         open={portalOpen}
         currentWorld={hero.currentWorld}
@@ -1668,7 +1668,7 @@ export function SayiKralligiGame({
             if (!isAdmin) return;
             playLevelUpSound(settings.soundEnabled);
             updateHero((prev) => ({ ...prev, unlockedWorld: RPG_WORLDS.length }));
-            flashToast('15 dünyanın tamamı açıldı!');
+            flashToast(`${RPG_WORLDS.length} dünyanın tamamı açıldı!`);
           }}
           onUnlockAllItems={() => {
             if (!isAdmin) return;

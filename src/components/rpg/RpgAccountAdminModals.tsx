@@ -376,7 +376,7 @@ export function RpgAdminModal({
   const [coinAmt, setCoinAmt] = useState('5000');
   const [levelAmt, setLevelAmt] = useState('5');
   const [spAmt, setSpAmt] = useState('10');
-  const [worldAmt, setWorldAmt] = useState('15');
+  const [worldAmt, setWorldAmt] = useState(String(RPG_WORLDS.length));
   const [tpX, setTpX] = useState('0');
   const [tpY, setTpY] = useState('12');
   const [tpZ, setTpZ] = useState('0');
@@ -424,7 +424,7 @@ export function RpgAdminModal({
             </div>
             <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-3">
               <div className="text-[11px] font-bold text-emerald-800">Açık Dünya</div>
-              <div className="font-display text-xl font-extrabold text-emerald-950 tabular-nums">{hero.unlockedWorld}/15</div>
+              <div className="font-display text-xl font-extrabold text-emerald-950 tabular-nums">{hero.unlockedWorld}/{RPG_WORLDS.length}</div>
             </div>
           </div>
 
@@ -581,8 +581,8 @@ export function RpgAdminModal({
                 label: 'Açık Dünya',
                 val: worldAmt,
                 setVal: setWorldAmt,
-                onAdd: () => onAddStats({ unlockedWorld: num(worldAmt, 15) }),
-                onSet: () => onSetStats({ unlockedWorld: Math.max(1, Math.min(15, num(worldAmt, 15))) }),
+                onAdd: () => onAddStats({ unlockedWorld: num(worldAmt, RPG_WORLDS.length) }),
+                onSet: () => onSetStats({ unlockedWorld: Math.max(1, Math.min(RPG_WORLDS.length, num(worldAmt, RPG_WORLDS.length))) }),
               },
             ].map((row) => (
               <div key={row.label} className="flex items-center gap-2">
@@ -627,7 +627,7 @@ export function RpgAdminModal({
               className="py-3 px-4 rounded-2xl bg-sky-600 hover:bg-sky-700 border-b-4 border-sky-900 text-white font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
             >
               <Compass className="w-4 h-4" />
-              <span>15 Dünyayı Birden Aç</span>
+              <span>{RPG_WORLDS.length} Dünyayı Birden Aç</span>
             </button>
             <button
               type="button"
@@ -672,10 +672,10 @@ export function RpgAdminModal({
             <span>Bu Dünyadaki Düşmanları Yeniden Doğur</span>
           </button>
 
-          {/* 5. Instant 15-World Jump Grid */}
+          {/* 5. Instant 100-World Jump Grid */}
           <section className="flex flex-col gap-2">
-            <div className="text-xs font-extrabold text-slate-600">Hızlı Dünya Işınlayıcı (1–15)</div>
-            <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
+            <div className="text-xs font-extrabold text-slate-600">Hızlı Dünya Işınlayıcı (1–{RPG_WORLDS.length})</div>
+            <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5 max-h-56 overflow-y-auto pr-1">
               {RPG_WORLDS.map((w) => (
                 <button
                   key={w.id}

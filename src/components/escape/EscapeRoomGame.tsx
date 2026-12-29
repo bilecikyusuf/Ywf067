@@ -7,6 +7,8 @@ import {
   ChevronUp,
   Clock,
   FileText,
+  Flame,
+  Flashlight,
   Grid,
   KeyRound,
   Lightbulb,
@@ -35,11 +37,15 @@ import {
   buildArchedWindow,
   buildArmchair,
   buildBankerLamp,
+  buildBatteryPickup,
   buildBookshelf,
   buildBrassKey,
   buildCandelabra,
+  buildCorridorArch,
   buildFloorRug,
   buildGrandfatherClock,
+  buildHandheldFlashlight,
+  buildHandheldLighter,
   buildHangingLantern,
   buildIronChest,
   buildKeypadPanel,
@@ -53,21 +59,31 @@ import {
   buildVelvetPedestal,
   buildWallMirror,
   buildWallSafe,
+  buildWallSconce,
 } from './escapeModels';
 import {
+  playBatteryPickup,
   playChestOpen,
   playEscapeVictory,
+  playFlashlightClick,
+  playIgniteSconce,
   playInteractClick,
   playJumpscareSting,
   playKeyPickup,
   playKeypadBeep,
   playLightFlicker,
+  playLighterFlick,
   playLockError,
   playThunderCrack,
   playUnlockDoor,
   startEscapeAmbience,
   stopEscapeAmbience,
 } from './escapeAudio';
+import {
+  buildEscapeLayout,
+  buildZoneFloorAndCeiling,
+  resolvePlayerPosition,
+} from './escapeLayouts';
 import {
   ESCAPE_CHAPTERS,
   ESCAPE_ROOMS,
@@ -86,10 +102,11 @@ interface EscapeRoomGameProps {
 interface InteractableDef {
   id: string;
   label: string;
-  action: 'clue' | 'container' | 'doorKeypad' | 'key' | 'door' | 'vault';
+  action: 'clue' | 'container' | 'doorKeypad' | 'key' | 'door' | 'vault' | 'battery' | 'sconce';
   title?: string;
   body?: string;
   mesh: THREE.Object3D;
+  sconceIdx?: number;
 }
 
 interface OpenEscapeServer {
@@ -102,8 +119,6 @@ interface OpenEscapeServer {
 }
 
 const PROGRESS_KEY = 'novaplay_escape_room_progress_v2';
-const ROOM_HALF_W = 5.4;
-const ROOM_HALF_D = 5.4;
 const EYE_HEIGHT = 1.68;
 
 function loadProgress(): { highestRoom: number; lastRoom: number } {
@@ -188,6 +203,11 @@ export function EscapeRoomGame({
   const [pointerLocked, setPointerLocked] = useState(false);
   const [webglError, setWebglError] = useState(false);
 
+  // Flashlight (Fener) & Lighter (Çakmak) survival tools
+  const [flashlightOn, setFlashlightOn] = useState(true);
+  const [batteryPct, setBatteryPct] = useState(100);
+  const [lighterOn, setLighterOn] = useState(false);
+
   const room = getEscapeRoom(roomId);
   const activeCode = keypadMode === 'container' ? room.containerCode : room.doorCode;
 
@@ -260,6 +280,9 @@ export function EscapeRoomGame({
   const hasKeyRef = useRef(hasKey);
   const escapedRef = useRef(escaped);
   const scareActiveRef = useRef(jumpscareActive);
+  const flashlightOnRef = useRef(flashlightOn);
+  const batteryPctRef = useRef(batteryPct);
+  const lighterOnRef = useRef(lighterOn);
   const triggerScareRef = useRef<(() => void) | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -306,10 +329,40 @@ export function EscapeRoomGame({
     scareActiveRef.current = jumpscareActive;
   }, [jumpscareActive]);
 
+  useEffect(() => {
+    flashlightOnRef.current = flashlightOn;
+  }, [flashlightOn]);
+
+  useEffect(() => {
+    batteryPctRef.current = batteryPct;
+  }, [batteryPct]);
+
+  useEffect(() => {
+    lighterOnRef.current = lighterOn;
+  }, [lighterOn]);
+
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToast(null), 3600);
+  }, []);
+
+  const toggleFlashlight = useCallback(() => {
+    if (!flashlightOnRef.current && batteryPctRef.current <= 0) {
+      showToast('Fenerin pili bitti! Odadaki yeşil pili bul veya Çakmak (G) yak!');
+      return;
+    }
+    const next = !flashlightOnRef.current;
+    flashlightOnRef.current = next;
+    setFlashlightOn(next);
+    playFlashlightClick(soundRef.current, next);
+  }, [showToast]);
+
+  const toggleLighter = useCallback(() => {
+    const next = !lighterOnRef.current;
+    lighterOnRef.current = next;
+    setLighterOn(next);
+    playLighterFlick(soundRef.current, next);
   }, []);
 
   // Timer tick while playing
@@ -340,6 +393,12 @@ export function EscapeRoomGame({
       setWrongStrikes(0);
       setHoverLabel(null);
       setRoomMapOpen(false);
+      setBatteryPct(100);
+      batteryPctRef.current = 100;
+      setFlashlightOn(true);
+      flashlightOnRef.current = true;
+      setLighterOn(false);
+      lighterOnRef.current = false;
       const nextHighest = Math.max(highestRoom, target.id);
       setHighestRoom(nextHighest);
       saveProgress(nextHighest, target.id);
@@ -557,38 +616,74 @@ export function EscapeRoomGame({
     const camera = new THREE.PerspectiveCamera(
       70,
       (mount.clientWidth || window.innerWidth) / (mount.clientHeight || window.innerHeight),
-      0.1,
-      42
+      0.08,
+      58
     );
     camera.rotation.order = 'YXZ';
-    camera.position.set(0, EYE_HEIGHT, 3.6);
+    scene.add(camera);
+
+    const flipX = room.layoutVariant === 1 || room.layoutVariant === 3 ? -1 : 1;
+    const layout = buildEscapeLayout(room.layoutType, flipX);
+    camera.position.set(layout.spawn.x, EYE_HEIGHT, layout.spawn.z);
+
+    // Handheld Flashlight (SpotLight cone + viewmodel) attached to camera
+    const flashlightRig = buildHandheldFlashlight();
+    flashlightRig.group.position.set(0.32, -0.25, -0.44);
+    camera.add(flashlightRig.group);
+    const flashlightLensMat = flashlightRig.lens.material as THREE.MeshStandardMaterial;
+
+    const flashSpot = new THREE.SpotLight(0xfff4d4, 5.2, 24, Math.PI / 5.2, 0.45, 1.35);
+    flashSpot.position.set(0.24, -0.18, -0.25);
+    const flashTarget = new THREE.Object3D();
+    flashTarget.position.set(0, -0.05, -8);
+    camera.add(flashTarget);
+    flashSpot.target = flashTarget;
+    camera.add(flashSpot);
+
+    // Handheld Brass Lighter (warm close-range flickering flame + viewmodel) attached to camera
+    const lighterRig = buildHandheldLighter();
+    lighterRig.group.position.set(-0.29, -0.28, -0.4);
+    lighterRig.group.rotation.y = 0.25;
+    camera.add(lighterRig.group);
+
+    const lighterPoint = new THREE.PointLight(0xff9b38, 0, 7.5, 1.7);
+    lighterPoint.position.set(-0.24, -0.12, -0.42);
+    camera.add(lighterPoint);
 
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
     const tex = createEscapeTextures(maxAniso);
 
-    // Atmospheric Horror Lighting Rig
-    const hemi = new THREE.HemisphereLight(room.chapter.hemiSky, room.chapter.hemiGround, 0.52);
+    // Atmospheric Darker Horror Lighting Rig (makes Flashlight & Lighter genuinely vital!)
+    const hemi = new THREE.HemisphereLight(room.chapter.hemiSky, room.chapter.hemiGround, 0.3);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xffdcb0, 1.15);
-    keyLight.position.set(3.2, 5.2, 2.8);
+    const keyLight = new THREE.DirectionalLight(0xc8d8f0, 0.48);
+    keyLight.position.set(4.5, 7.2, 3.8);
     keyLight.castShadow = !isSoftwareGl;
     keyLight.shadow.mapSize.set(1024, 1024);
-    keyLight.shadow.camera.left = -7;
-    keyLight.shadow.camera.right = 7;
-    keyLight.shadow.camera.top = 7;
-    keyLight.shadow.camera.bottom = -7;
+    keyLight.shadow.camera.left = -12;
+    keyLight.shadow.camera.right = 12;
+    keyLight.shadow.camera.top = 12;
+    keyLight.shadow.camera.bottom = -12;
     keyLight.shadow.bias = -0.0005;
     keyLight.shadow.normalBias = 0.02;
     scene.add(keyLight);
 
-    const baseLanternIntensity = 2.4;
-    const lanternLight = new THREE.PointLight(room.chapter.lanternColor, baseLanternIntensity, 14, 1.6);
-    lanternLight.position.set(0, 3.3, 0);
-    scene.add(lanternLight);
+    const baseLanternIntensity = 1.65;
+    const lanternLights: THREE.PointLight[] = [];
+    for (const lp of layout.lanterns) {
+      const lLight = new THREE.PointLight(room.chapter.lanternColor, baseLanternIntensity, 12.5, 1.7);
+      lLight.position.set(lp.x, lp.y - 0.35, lp.z);
+      scene.add(lLight);
+      lanternLights.push(lLight);
 
-    const coolRim = new THREE.PointLight(room.chapter.rimColor, 1.15, 11, 1.8);
-    coolRim.position.set(-4.2, 2.4, -1.5);
+      const lanternMesh = buildHangingLantern(room.chapter.lanternColor);
+      lanternMesh.position.set(lp.x, lp.y, lp.z);
+      scene.add(lanternMesh);
+    }
+
+    const coolRim = new THREE.PointLight(room.chapter.rimColor, 0.72, 13, 1.8);
+    coolRim.position.set(layout.window.x * 0.85, 2.4, layout.window.z);
     scene.add(coolRim);
 
     // Dramatic lightning flash light
@@ -600,61 +695,63 @@ export function EscapeRoomGame({
     const scareLight = new THREE.PointLight(0xff1122, 0, 8, 1.2);
     scene.add(scareLight);
 
-    // Room Shell (Floor, Ceiling, 4 textured walls)
+    // Dynamic Multi-Zone Architecture Shell (Floors, Ceilings, Walls, Baseboards, Arches, Columns!)
     const floorMat = new THREE.MeshStandardMaterial({
       map: room.chapter.floorKind === 'marble' ? tex.marbleChecker : tex.woodFloor,
       roughness: room.chapter.floorKind === 'marble' ? 0.32 : 0.74,
       metalness: room.chapter.floorKind === 'marble' ? 0.14 : 0.04,
     });
-    const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(ROOM_HALF_W * 2, ROOM_HALF_D * 2),
-      floorMat
-    );
-    floor.rotation.x = -Math.PI / 2;
-    floor.receiveShadow = true;
-    scene.add(floor);
-
     const wallMat = new THREE.MeshStandardMaterial({
       map: room.chapter.wallKind === 'plaster' ? tex.darkPlaster : tex.stoneWall,
       roughness: 0.88,
       metalness: 0.04,
     });
-    const wallH = 4.15;
-    const makeWall = (x: number, z: number, ry: number) => {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_HALF_W * 2, wallH), wallMat);
-      m.position.set(x, wallH / 2, z);
-      m.rotation.y = ry;
+    const ceilMat = new THREE.MeshStandardMaterial({ color: 0x0d0f15, roughness: 0.96, metalness: 0 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x19100a, roughness: 0.72, metalness: 0.05 });
+
+    for (const zn of layout.zones) {
+      scene.add(buildZoneFloorAndCeiling(zn, floorMat, ceilMat));
+    }
+
+    for (const ws of layout.walls) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(ws.len, ws.h), wallMat);
+      const isHeader = ws.h < 1.0;
+      m.position.set(ws.x, isHeader ? 3.75 : ws.h / 2, ws.z);
+      m.rotation.y = ws.rotY;
       m.receiveShadow = true;
       scene.add(m);
-    };
-    makeWall(0, -ROOM_HALF_D, 0);
-    makeWall(0, ROOM_HALF_D, Math.PI);
-    makeWall(-ROOM_HALF_W, 0, Math.PI / 2);
-    makeWall(ROOM_HALF_W, 0, -Math.PI / 2);
 
-    const ceil = new THREE.Mesh(
-      new THREE.PlaneGeometry(ROOM_HALF_W * 2, ROOM_HALF_D * 2),
-      new THREE.MeshStandardMaterial({ color: 0x101218, roughness: 0.96, metalness: 0 })
-    );
-    ceil.rotation.x = Math.PI / 2;
-    ceil.position.y = wallH;
-    scene.add(ceil);
+      if (!isHeader) {
+        const base = new THREE.Mesh(new THREE.BoxGeometry(ws.len, 0.18, 0.08), trimMat);
+        base.position.set(ws.x, 0.09, ws.z);
+        base.rotation.y = ws.rotY;
+        scene.add(base);
+      }
+    }
 
-    const lantern = buildHangingLantern(room.chapter.lanternColor);
-    lantern.position.set(0, 3.65, 0);
-    scene.add(lantern);
+    // Dramatic Corridor Arches / Doorway Frames
+    for (const archP of layout.arches) {
+      const archWidth = layout.type === 'suite' ? 3.1 : 5.6;
+      const archH = layout.type === 'suite' ? 3.2 : 3.9;
+      const arch = buildCorridorArch(archWidth, archH);
+      arch.position.set(archP.x, archP.y, archP.z);
+      arch.rotation.y = archP.rotY;
+      scene.add(arch);
+    }
 
-    // Baseboard trim
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0x19100a, roughness: 0.72, metalness: 0.05 });
-    for (const [x, z, w, d] of [
-      [0, -ROOM_HALF_D + 0.04, ROOM_HALF_W * 2, 0.08],
-      [0, ROOM_HALF_D - 0.04, ROOM_HALF_W * 2, 0.08],
-      [-ROOM_HALF_W + 0.04, 0, 0.08, ROOM_HALF_D * 2],
-      [ROOM_HALF_W - 0.04, 0, 0.08, ROOM_HALF_D * 2],
-    ]) {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.18, d), trimMat);
-      m.position.set(x, 0.09, z);
-      scene.add(m);
+    // Grand Atrium Stone Pillars
+    if (layout.pillars) {
+      const pillarMat = new THREE.MeshStandardMaterial({ color: 0x2a2725, roughness: 0.82, metalness: 0.06 });
+      for (const p of layout.pillars) {
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(p.r, p.r + 0.06, p.h, 14), pillarMat);
+        col.position.set(p.x, p.h / 2, p.z);
+        col.castShadow = !isSoftwareGl;
+        col.receiveShadow = true;
+        scene.add(col);
+        const plinth = new THREE.Mesh(new THREE.BoxGeometry(p.r * 2.5, 0.34, p.r * 2.5), trimMat);
+        plinth.position.set(p.x, 0.17, p.z);
+        scene.add(plinth);
+      }
     }
 
     // Scary Jumpscare Figure (hidden until 3 wrong attempts!)
@@ -676,21 +773,51 @@ export function EscapeRoomGame({
     let animVaultWheel: THREE.Group | null = null;
     let keyMesh: THREE.Group | null = null;
 
-    // Common rug & window & candelabra for moody gothic silhouette
+    // Ignitable Dark Wall Sconces (light them up with the Lighter!)
+    const sconces: { flame: THREE.Mesh; light: THREE.PointLight; lit: boolean; phase: number }[] = [];
+    layout.sconces.forEach((sp, sIdx) => {
+      const sc = buildWallSconce();
+      sc.group.position.set(sp.x, sp.y, sp.z);
+      sc.group.rotation.y = sp.rotY;
+      scene.add(sc.group);
+      sconces.push({ flame: sc.flame, light: sc.light, lit: false, phase: sIdx * 1.9 });
+      interactables.push({
+        id: `sconce_${sIdx}`,
+        label: 'Meşale / Mum (Çakmak [G] ile Yak)',
+        action: 'sconce',
+        mesh: sc.group,
+        sconceIdx: sIdx,
+      });
+    });
+
+    // Collectible Glowing Battery Pack (+40% Flashlight Battery!)
+    const batteryRig = buildBatteryPickup();
+    batteryRig.group.position.set(layout.battery.x, layout.battery.y, layout.battery.z);
+    scene.add(batteryRig.group);
+    let batteryTaken = false;
+    interactables.push({
+      id: 'battery',
+      label: 'Yedek Fener Pili (+40%)',
+      action: 'battery',
+      mesh: batteryRig.group,
+    });
+
+    // Floor Rug & Arched Window
     const rug = buildFloorRug(tex);
-    rug.position.set(0, 0.015, 0.45);
+    rug.position.set(layout.rug.x, 0.015, layout.rug.z);
+    rug.scale.set(layout.rug.scaleX, 1, layout.rug.scaleZ);
     scene.add(rug);
 
     const win = buildArchedWindow(tex);
-    const winSide = room.layoutVariant % 2 === 0 ? -1 : 1;
-    win.position.set(winSide * (ROOM_HALF_W - 0.08), 2.2, 2.0);
-    win.rotation.y = winSide < 0 ? Math.PI / 2 : -Math.PI / 2;
+    win.position.set(layout.window.x, layout.window.y, layout.window.z);
+    win.rotation.y = layout.window.rotY;
     scene.add(win);
 
     // 1. Exit Door (or Vault Door every 10th room!)
     if (room.isVault) {
       const vault = buildVaultDoor();
-      vault.group.position.set(0, 0, -ROOM_HALF_D + 0.18);
+      vault.group.position.set(layout.door.x, layout.door.y, layout.door.z);
+      vault.group.rotation.y = layout.door.rotY;
       scene.add(vault.group);
       animVaultWheel = vault.wheel;
       interactables.push({
@@ -701,12 +828,13 @@ export function EscapeRoomGame({
       });
     } else {
       const exitDoor = buildLockedExitDoor(tex, room.chapter.accentInt);
-      exitDoor.group.position.set(0, 0, -ROOM_HALF_D + 0.1);
+      exitDoor.group.position.set(layout.door.x, layout.door.y, layout.door.z);
+      exitDoor.group.rotation.y = layout.door.rotY;
       scene.add(exitDoor.group);
       animDoorLeaf = exitDoor.doorLeaf;
       interactables.push({
         id: 'door',
-        label: `Kilitli Çıkış Kapısı`,
+        label: 'Kilitli Çıkış Kapısı',
         action: 'door',
         mesh: exitDoor.group,
       });
@@ -714,7 +842,8 @@ export function EscapeRoomGame({
 
     // 2. Exit Door Keypad Panel
     const doorPad = buildKeypadPanel(tex);
-    doorPad.position.set(1.55, 1.55, -ROOM_HALF_D + 0.12);
+    doorPad.position.set(layout.doorPad.x, layout.doorPad.y, layout.doorPad.z);
+    doorPad.rotation.y = layout.doorPad.rotY;
     scene.add(doorPad);
     interactables.push({
       id: 'doorKeypad',
@@ -724,10 +853,10 @@ export function EscapeRoomGame({
     });
 
     // 3. Locked Container (Chest OR Wall Safe) -> unlocks key + part of door code!
-    const flipX = room.layoutVariant === 1 || room.layoutVariant === 3 ? -1 : 1;
     if (room.containerKind === 'safe') {
       const safe = buildWallSafe();
-      safe.group.position.set(-2.9 * flipX, 1.45, -ROOM_HALF_D + 0.16);
+      safe.group.position.set(layout.safe.x, layout.safe.y, layout.safe.z);
+      safe.group.rotation.y = layout.safe.rotY;
       scene.add(safe.group);
       animSafePivot = safe.doorPivot;
       interactables.push({
@@ -737,7 +866,7 @@ export function EscapeRoomGame({
         mesh: safe.group,
       });
       const key = buildBrassKey(room.isFinale ? 0xfbbf24 : 0xd8e2f0);
-      key.position.set(-2.9 * flipX, 1.38, -ROOM_HALF_D + 0.42);
+      key.position.set(layout.safe.x, layout.safe.y - 0.06, layout.safe.z + 0.28);
       key.visible = false;
       scene.add(key);
       keyMesh = key;
@@ -749,8 +878,8 @@ export function EscapeRoomGame({
       });
     } else {
       const chest = buildIronChest();
-      chest.group.position.set(2.9 * flipX, 0, -1.35);
-      chest.group.rotation.y = flipX > 0 ? -0.4 : 0.4;
+      chest.group.position.set(layout.chest.x, layout.chest.y, layout.chest.z);
+      chest.group.rotation.y = layout.chest.rotY;
       scene.add(chest.group);
       animChestLid = chest.lidPivot;
       interactables.push({
@@ -760,7 +889,7 @@ export function EscapeRoomGame({
         mesh: chest.group,
       });
       const key = buildBrassKey(room.isFinale ? 0xfbbf24 : 0xe8b948);
-      key.position.set(2.9 * flipX, 0.92, -1.35);
+      key.position.set(layout.chest.x, layout.chest.y + 0.92, layout.chest.z);
       key.visible = false;
       scene.add(key);
       keyMesh = key;
@@ -786,7 +915,8 @@ export function EscapeRoomGame({
       lamp.position.set(0.85, 0.98, 0);
       centerMesh.add(lamp);
     }
-    centerMesh.position.set(0, 0, -1.25);
+    centerMesh.position.set(layout.center.x, layout.center.y, layout.center.z);
+    centerMesh.rotation.y = layout.center.rotY;
     scene.add(centerMesh);
     const candelabra = buildCandelabra();
     candelabra.position.set(-0.75, room.isVault ? 1.18 : 0.98, 0.05);
@@ -805,8 +935,8 @@ export function EscapeRoomGame({
       room.chapter.theme === 'ward' || room.chapter.theme === 'theater'
         ? buildWallMirror()
         : buildOilPainting(tex);
-    wallClueMesh.position.set(-ROOM_HALF_W + 0.08, 2.08, -1.1);
-    wallClueMesh.rotation.y = Math.PI / 2;
+    wallClueMesh.position.set(layout.wallClue.x, layout.wallClue.y, layout.wallClue.z);
+    wallClueMesh.rotation.y = layout.wallClue.rotY;
     scene.add(wallClueMesh);
     interactables.push({
       id: 'clueA',
@@ -819,7 +949,8 @@ export function EscapeRoomGame({
 
     // 6. Grandfather Clock carrying clueB
     const clockProp = buildGrandfatherClock(tex);
-    clockProp.group.position.set(3.55, 0, -ROOM_HALF_D + 0.34);
+    clockProp.group.position.set(layout.clock.x, layout.clock.y, layout.clock.z);
+    clockProp.group.rotation.y = layout.clock.rotY;
     scene.add(clockProp.group);
     animPendulum = clockProp.pendulum;
     interactables.push({
@@ -833,18 +964,18 @@ export function EscapeRoomGame({
 
     // Secondary atmosphere props
     const shelf = buildBookshelf();
-    shelf.position.set(ROOM_HALF_W - 0.28, 0, -0.3);
-    shelf.rotation.y = -Math.PI / 2;
+    shelf.position.set(layout.shelf.x, layout.shelf.y, layout.shelf.z);
+    shelf.rotation.y = layout.shelf.rotY;
     scene.add(shelf);
 
     const chair = buildArmchair();
-    chair.position.set(-winSide * 3.1, 0, 2.35);
-    chair.rotation.y = winSide > 0 ? 2.2 : -2.2;
+    chair.position.set(layout.chair.x, layout.chair.y, layout.chair.z);
+    chair.rotation.y = layout.chair.rotY;
     scene.add(chair);
 
     // Input State
     const keys = new Set<string>();
-    let yaw = 0;
+    let yaw = layout.spawn.yaw;
     let pitch = 0;
     let dragging = false;
     let lastX = 0;
@@ -857,6 +988,7 @@ export function EscapeRoomGame({
     let safeOpenAngle = 0;
     let chestOpenAngle = 0;
     let vaultSpin = 0;
+    let uiBatteryTimer = 0;
 
     // Storm & Light Flicker Timers
     let nextLightningAt = 6 + Math.random() * room.stormFrequency;
@@ -910,6 +1042,29 @@ export function EscapeRoomGame({
           });
           showToast(`${room.keyLabel} alındı! Şimdi çıkış kapısının şifresini gir!`);
         }
+      } else if (t.action === 'battery') {
+        if (!batteryTaken) {
+          batteryTaken = true;
+          batteryRig.group.visible = false;
+          playBatteryPickup(soundRef.current);
+          const nextBat = Math.min(100, batteryPctRef.current + 40);
+          batteryPctRef.current = nextBat;
+          setBatteryPct(nextBat);
+          showToast(`Yedek pil alındı! Fener pili: %${Math.round(nextBat)}`);
+        }
+      } else if (t.action === 'sconce' && typeof t.sconceIdx === 'number') {
+        const sc = sconces[t.sconceIdx];
+        if (!sc.lit) {
+          if (!lighterOnRef.current) {
+            showToast('Mumları yakmak için önce Çakmağı [G] aç!');
+          } else {
+            sc.lit = true;
+            sc.flame.visible = true;
+            sc.light.intensity = 2.6;
+            playIgniteSconce(soundRef.current);
+            showToast('Duvar mumu yakıldı! Oda daha net aydınlandı.');
+          }
+        }
       } else if (t.action === 'door' || t.action === 'vault') {
         if (!doorCodeUnlockedRef.current) {
           playLockError(soundRef.current);
@@ -935,6 +1090,10 @@ export function EscapeRoomGame({
       keys.add(k);
       if (k === 'e' && !modalOpenRef.current) {
         triggerInteract();
+      } else if (k === 'f' && !modalOpenRef.current) {
+        toggleFlashlight();
+      } else if ((k === 'g' || k === 'c') && !modalOpenRef.current) {
+        toggleLighter();
       } else if (k === 'h' && !modalOpenRef.current) {
         setDockOpen((prev) => !prev);
       }
@@ -1040,21 +1199,72 @@ export function EscapeRoomGame({
           _fwd.set(-Math.sin(yaw), 0, -Math.cos(yaw));
           _right.set(Math.cos(yaw), 0, -Math.sin(yaw));
           _move.set(0, 0, 0).addScaledVector(_fwd, f).addScaledVector(_right, r).normalize();
-          const speed = keys.has('shift') ? 4.8 : 3.4;
-          camera.position.x = THREE.MathUtils.clamp(
+          const speed = keys.has('shift') ? 5.1 : 3.5;
+          const resolved = resolvePlayerPosition(
+            camera.position.x,
+            camera.position.z,
             camera.position.x + _move.x * speed * dt,
-            -ROOM_HALF_W + 0.75,
-            ROOM_HALF_W - 0.75
-          );
-          camera.position.z = THREE.MathUtils.clamp(
             camera.position.z + _move.z * speed * dt,
-            -ROOM_HALF_D + 0.85,
-            ROOM_HALF_D - 0.75
+            layout.zones,
+            layout.pillars
           );
+          camera.position.x = resolved.x;
+          camera.position.z = resolved.z;
           camera.position.y = EYE_HEIGHT + Math.sin(t * 9) * 0.035;
         } else {
           camera.position.y = THREE.MathUtils.damp(camera.position.y, EYE_HEIGHT, 8, dt);
         }
+      }
+
+      // Flashlight (Fener) battery drain, low-battery flicker & subtle hand bob
+      const isWalking =
+        !modalOpenRef.current &&
+        (keys.has('w') || keys.has('s') || keys.has('a') || keys.has('d') || keys.has('arrowup') || keys.has('arrowdown'));
+      if (flashlightOnRef.current && batteryPctRef.current > 0 && !modalOpenRef.current) {
+        batteryPctRef.current = Math.max(0, batteryPctRef.current - dt * 0.85);
+        uiBatteryTimer += dt;
+        if (uiBatteryTimer > 0.4) {
+          uiBatteryTimer = 0;
+          setBatteryPct(batteryPctRef.current);
+        }
+        if (batteryPctRef.current <= 0) {
+          flashlightOnRef.current = false;
+          setFlashlightOn(false);
+          playFlashlightClick(soundRef.current, false);
+          showToast('Fenerin pili bitti! Yedek pil ara veya Çakmak [G] yak.');
+        }
+      }
+      const lowBatFlicker =
+        batteryPctRef.current < 18 && batteryPctRef.current > 0 ? Math.sin(t * 34) > -0.25 : true;
+      const beamActive = flashlightOnRef.current && batteryPctRef.current > 0 && lowBatFlicker;
+      flashSpot.intensity = beamActive ? 5.6 : 0;
+      flashlightLensMat.emissiveIntensity = beamActive ? 2.2 : 0;
+      flashlightRig.group.position.y = -0.25 + (isWalking ? Math.sin(t * 9) * 0.012 : Math.sin(t * 1.8) * 0.004);
+
+      // Lighter (Çakmak) hinged cap & warm flickering flame
+      const targetCap = lighterOnRef.current ? -2.0 : 0;
+      lighterRig.capPivot.rotation.z = THREE.MathUtils.damp(lighterRig.capPivot.rotation.z, targetCap, 16, dt);
+      lighterRig.flame.visible = lighterOnRef.current;
+      if (lighterOnRef.current) {
+        const fl = 0.88 + Math.sin(t * 27) * 0.14 + Math.cos(t * 43) * 0.08;
+        lighterRig.flame.scale.set(0.95 + Math.sin(t * 31) * 0.08, fl, 0.95);
+        lighterPoint.intensity = 2.65 * fl;
+      } else {
+        lighterPoint.intensity = 0;
+      }
+      lighterRig.group.position.y = -0.28 + (isWalking ? Math.cos(t * 9) * 0.012 : Math.sin(t * 2.1) * 0.004);
+
+      // Animate lit wall sconces & spinning battery glow ring
+      for (const sc of sconces) {
+        if (sc.lit) {
+          const sf = 0.9 + Math.sin(t * 18 + sc.phase) * 0.12;
+          sc.flame.scale.set(1, sf, 1);
+          sc.light.intensity = 2.6 * sf;
+        }
+      }
+      if (!batteryTaken) {
+        batteryRig.group.rotation.y += dt * 1.4;
+        batteryRig.glow.scale.setScalar(1 + Math.sin(t * 3.5) * 0.1);
       }
 
       // Jumpscare figure lunge right in front of the player!
@@ -1096,7 +1306,7 @@ export function EscapeRoomGame({
         lightningLight.intensity = 0;
       }
 
-      // Random Horror Light Flicker / Blackout
+      // Random Horror Light Flicker / Blackout across all room lanterns
       if (t >= nextFlickerAt) {
         flickerDur = 0.55 + Math.random() * 0.65;
         nextFlickerAt = t + 6 + Math.random() * (14 - room.scareAggression * 5);
@@ -1105,11 +1315,11 @@ export function EscapeRoomGame({
       if (flickerDur > 0) {
         flickerDur = Math.max(0, flickerDur - dt);
         const on = Math.sin(t * 48) > 0.28;
-        lanternLight.intensity = on ? baseLanternIntensity * 0.6 : 0.08;
-        hemi.intensity = on ? 0.42 : 0.1;
+        for (const ll of lanternLights) ll.intensity = on ? baseLanternIntensity * 0.5 : 0.05;
+        hemi.intensity = on ? 0.25 : 0.06;
       } else {
-        lanternLight.intensity = baseLanternIntensity + Math.sin(t * 2.8) * 0.18;
-        hemi.intensity = 0.52;
+        for (const ll of lanternLights) ll.intensity = baseLanternIntensity + Math.sin(t * 2.8) * 0.15;
+        hemi.intensity = 0.3;
       }
 
       // Animated Room Props
@@ -1240,15 +1450,21 @@ export function EscapeRoomGame({
 
           {/* Hero Title */}
           <div className="rounded-3xl bg-gradient-to-br from-[#140d14] via-[#101320] to-[#0a0c12] border border-red-500/25 p-6 sm:p-9 shadow-2xl">
-            <div className="inline-flex items-center gap-2 text-xs font-extrabold text-amber-300 mb-3">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold text-amber-300 mb-3">
+              <span className="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/50 text-amber-200 tracking-wider">
+                BETA
+              </span>
               <Zap className="w-4 h-4 text-red-400" />
-              <span>10 Bölüm · 100 Korku Odası · Her 10 Odada Zorlaşan Matematik Şifreleri</span>
+              <span>10 Bölüm · 100 Korku Odası · Değişen Koridorlar · Fener & Çakmak</span>
             </div>
-            <h1 className="font-display text-4xl sm:text-5xl font-extrabold tracking-tight text-white">
-              Kilitli Oda
+            <h1 className="font-display text-4xl sm:text-5xl font-extrabold tracking-tight text-white flex items-center gap-3 flex-wrap">
+              <span>Kilitli Oda</span>
+              <span className="text-sm font-mono font-extrabold px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/45 text-amber-200">
+                BETA · v2.0.0
+              </span>
             </h1>
             <p className="mt-2.5 text-sm sm:text-base text-slate-300 max-w-2xl leading-relaxed">
-              Şifreler artık hazır verilmiyor! Topla, çıkar, çarp, böl ve denklemleri çözerek sandık→kapı şifrelerini bul. Her 10 odada işlemler daha da zorlaşır; 3 hatalı denemede karanlıktan biri çıkar. Kaldığın oda: <span className="text-amber-300 font-bold">Oda {roomId}/{TOTAL_ESCAPE_ROOMS} ({room.chapter.difficultyName})</span>.
+              Oyun halen geliştiriliyor (BETA). Artık her odanın mimarisi değişiyor: <span className="text-amber-200 font-semibold">uzun koridorlar, L-koridorlar, çift odalı suitler ve yüksek salonlar!</span> Karanlıkta <span className="text-amber-300 font-bold">Fener (F)</span> ve <span className="text-orange-300 font-bold">Çakmak (G)</span> kullan, duvar mumlarını yak ve şifreleri çöz. Kaldığın oda: <span className="text-amber-300 font-bold">Oda {roomId}/{TOTAL_ESCAPE_ROOMS} ({room.chapter.difficultyName})</span>.
             </p>
           </div>
 
@@ -1539,11 +1755,14 @@ export function EscapeRoomGame({
           <span>Menü</span>
         </button>
         <div className="hidden sm:flex items-center gap-2 text-xs font-semibold text-slate-200 bg-[#0e131d]/90 border border-white/12 px-3 py-2 rounded-xl">
+          <span className="px-1.5 py-0.5 rounded bg-amber-500/25 border border-amber-400/45 text-amber-200 text-[10px] font-mono font-extrabold">
+            BETA
+          </span>
           <span className="text-amber-400 font-mono">Oda {room.id}/{TOTAL_ESCAPE_ROOMS}</span>
           <span className="text-slate-500">·</span>
           <span>{room.name}</span>
           <span className="text-slate-500">·</span>
-          <span className="text-rose-300 font-mono">Zorluk {room.chapter.difficultyTier}/10</span>
+          <span className="text-sky-300 font-mono">{room.layoutType === 'corridor' ? 'Koridor' : room.layoutType === 'l-hall' ? 'L-Koridor' : room.layoutType === 'suite' ? 'Suit' : room.layoutType === 'atrium' ? 'Salon' : 'Oda'}</span>
         </div>
         {online.roomCode && (
           <div className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-sky-950/90 border border-sky-400/40 text-xs font-mono font-bold text-sky-200">
@@ -1661,6 +1880,33 @@ export function EscapeRoomGame({
               </span>
             )}
           </div>
+          <button
+            type="button"
+            onClick={toggleFlashlight}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+              flashlightOn
+                ? 'bg-amber-500/25 border-amber-400/60 text-amber-100'
+                : 'bg-white/6 border-white/15 text-slate-300 hover:bg-white/12'
+            }`}
+          >
+            <Flashlight className="w-3.5 h-3.5" />
+            <span>Fener (F)</span>
+            <span className={`font-mono text-[10px] tabular-nums ${batteryPct < 20 ? 'text-rose-300' : 'text-emerald-300'}`}>
+              %{Math.round(batteryPct)}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={toggleLighter}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+              lighterOn
+                ? 'bg-orange-500/30 border-orange-400/65 text-orange-100'
+                : 'bg-white/6 border-white/15 text-slate-300 hover:bg-white/12'
+            }`}
+          >
+            <Flame className="w-3.5 h-3.5" />
+            <span>Çakmak (G)</span>
+          </button>
           <button
             type="button"
             onClick={() => {

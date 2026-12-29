@@ -1,3 +1,4 @@
+import { useMemo, useState } from 'react';
 import { X, Lock, Check, Compass } from 'lucide-react';
 import { RPG_WORLDS } from '../../types/rpg';
 
@@ -10,6 +11,16 @@ interface PortalModalProps {
   onClose: () => void;
 }
 
+type WorldRange = 'all' | '1-25' | '26-50' | '51-75' | '76-100';
+
+const RANGE_TABS: { id: WorldRange; label: string; min: number; max: number }[] = [
+  { id: '1-25', label: '1–25', min: 1, max: 25 },
+  { id: '26-50', label: '26–50', min: 26, max: 50 },
+  { id: '51-75', label: '51–75', min: 51, max: 75 },
+  { id: '76-100', label: '76–100', min: 76, max: 100 },
+  { id: 'all', label: 'Tümü', min: 1, max: 100 },
+];
+
 export function PortalModal({
   open,
   currentWorld,
@@ -18,14 +29,23 @@ export function PortalModal({
   onSelectWorld,
   onClose,
 }: PortalModalProps) {
+  const [range, setRange] = useState<WorldRange>('1-25');
+
+  const visibleWorlds = useMemo(() => {
+    const tab = RANGE_TABS.find((t) => t.id === range) ?? RANGE_TABS[0];
+    return RPG_WORLDS.filter((w) => w.id >= tab.min && w.id <= tab.max);
+  }, [range]);
+
   if (!open) return null;
+
+  const totalWorlds = RPG_WORLDS.length;
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-3 sm:p-5"
       role="dialog"
       aria-modal="true"
-      aria-label="Dünya Portalı — 15 Dünya"
+      aria-label={`Dünya Portalı — ${totalWorlds} Dünya`}
       onClick={onClose}
     >
       <div
@@ -39,10 +59,10 @@ export function PortalModal({
             </div>
             <div>
               <h2 className="font-display text-2xl font-extrabold text-slate-900">
-                Dünya Portalı (15 Dünya)
+                Dünya Portalı ({totalWorlds} Dünya)
               </h2>
               <p className="text-xs sm:text-sm text-slate-600">
-                Her dünyanın Boss’unu yenerek bir sonraki dünyayı açabilirsin. Açık: {unlockedWorld}/15
+                Her dünyanın Boss’unu yenerek bir sonraki dünyayı açabilirsin. Açık: {unlockedWorld}/{totalWorlds}
               </p>
             </div>
           </div>
@@ -56,8 +76,29 @@ export function PortalModal({
           </button>
         </div>
 
-        <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {RPG_WORLDS.map((w) => {
+        {/* Fast World Range Selector */}
+        <div className="mt-4 flex flex-wrap gap-2">
+          {RANGE_TABS.map((t) => {
+            const active = range === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setRange(t.id)}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold border transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-sky-600 text-white border-sky-600 shadow-sm'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-sky-400'
+                }`}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {visibleWorlds.map((w) => {
             const isUnlocked = w.id <= unlockedWorld;
             const isCurrent = w.id === currentWorld;
             const bossDone = defeatedBossWorlds.includes(w.id);

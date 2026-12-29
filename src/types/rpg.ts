@@ -865,6 +865,80 @@ export const RPG_WORLDS: RpgWorldDef[] = [
   },
 ];
 
+// Expand Sayı Krallığı seamlessly from 16 to 100 worlds with rich cycling biomes & unique Turkish names
+const EXTRA_WORLD_THEMES: {
+  treeType: BiomeTreeType;
+  sky: string;
+  fog: string;
+  ground: string;
+  path: string;
+  hill: string;
+  roof: string;
+  tree: string;
+  accent: string;
+  portal: string;
+  enemy: string;
+  bossTint: string;
+  regionLabel: string;
+}[] = [
+  { treeType: 'pine', sky: '#7dd3fc', fog: '#bae6fd', ground: '#3f9b5b', path: '#e8d29d', hill: '#2b7040', roof: '#c2410c', tree: '#14532d', accent: '#16a34a', portal: '#22c55e', enemy: '#15803d', bossTint: '#166534', regionLabel: 'Zümrüt Orman' },
+  { treeType: 'cactus', sky: '#fdba74', fog: '#fed7aa', ground: '#d6a456', path: '#f5e1b5', hill: '#b37e32', roof: '#0369a1', tree: '#2f855a', accent: '#f59e0b', portal: '#d97706', enemy: '#b45309', bossTint: '#92400e', regionLabel: 'Kızıl Çöl' },
+  { treeType: 'snow', sky: '#93c5fd', fog: '#dbeafe', ground: '#cbd5e1', path: '#94a3b8', hill: '#93c5fd', roof: '#1d4ed8', tree: '#0ea5e9', accent: '#f8fafc', portal: '#38bdf8', enemy: '#0284c7', bossTint: '#0369a1', regionLabel: 'Kuzey Buzulu' },
+  { treeType: 'candy', sky: '#f9a8d4', fog: '#fce7f3', ground: '#f472b6', path: '#fef3c7', hill: '#db2777', roof: '#6d28d9', tree: '#ec4899', accent: '#fde047', portal: '#f43f5e', enemy: '#be185d', bossTint: '#9d174d', regionLabel: 'Pamuk Şeker' },
+  { treeType: 'mushroom', sky: '#6ee7b7', fog: '#a7f3d0', ground: '#10b981', path: '#fde68a', hill: '#047857', roof: '#dc2626', tree: '#ef4444', accent: '#fef08a', portal: '#059669', enemy: '#7c3aed', bossTint: '#5b21b6', regionLabel: 'Mantar Vadisi' },
+  { treeType: 'lava', sky: '#fb7185', fog: '#fda4af', ground: '#5c2d16', path: '#f97316', hill: '#3b1808', roof: '#ea580c', tree: '#b91c1c', accent: '#facc15', portal: '#f97316', enemy: '#dc2626', bossTint: '#7f1d1d', regionLabel: 'Magma Kalesi' },
+  { treeType: 'cloud', sky: '#60a5fa', fog: '#dbeafe', ground: '#e2e8f0', path: '#bae6fd', hill: '#cbd5e1', roof: '#d97706', tree: '#60a5fa', accent: '#fbbf24', portal: '#38bdf8', enemy: '#2563eb', bossTint: '#1e3a8a', regionLabel: 'Gökyüzü Adası' },
+  { treeType: 'coral', sky: '#06b6d4', fog: '#67e8f9', ground: '#0f766e', path: '#5eead4', hill: '#115e59', roof: '#e11d48', tree: '#fb7185', accent: '#fde047', portal: '#14b8a6', enemy: '#0d9488', bossTint: '#be123c', regionLabel: 'Mercan Derini' },
+  { treeType: 'tower', sky: '#1e1b4b', fog: '#312e81', ground: '#3b0764', path: '#a78bfa', hill: '#2e1065', roof: '#eab308', tree: '#6366f1', accent: '#fde047', portal: '#a855f7', enemy: '#7c3aed', bossTint: '#4c1d95', regionLabel: 'Yıldız Kulesi' },
+  { treeType: 'bamboo', sky: '#a3e635', fog: '#d9f99d', ground: '#65a30d', path: '#fef08a', hill: '#3f6212', roof: '#b91c1c', tree: '#15803d', accent: '#bef264', portal: '#22c55e', enemy: '#166534', bossTint: '#14532d', regionLabel: 'Yeşim Koru' },
+  { treeType: 'crystal', sky: '#38bdf8', fog: '#bae6fd', ground: '#1e293b', path: '#7dd3fc', hill: '#0f172a', roof: '#0891b2', tree: '#22d3ee', accent: '#e0f2fe', portal: '#06b6d4', enemy: '#0284c7', bossTint: '#0c4a6e', regionLabel: 'Safir Mağara' },
+  { treeType: 'sun', sky: '#facc15', fog: '#fef08a', ground: '#d97706', path: '#fde68a', hill: '#92400e', roof: '#b91c1c', tree: '#f59e0b', accent: '#ea580c', portal: '#eab308', enemy: '#c2410c', bossTint: '#7c2d12', regionLabel: 'Altın Tapınak' },
+  { treeType: 'space', sky: '#020617', fog: '#0f172a', ground: '#334155', path: '#64748b', hill: '#1e293b', roof: '#0ea5e9', tree: '#38bdf8', accent: '#e879f9', portal: '#22d3ee', enemy: '#6366f1', bossTint: '#db2777', regionLabel: 'Galaksi Üssü' },
+  { treeType: 'rainbow', sky: '#a78bfa', fog: '#e9d5ff', ground: '#6ee7b7', path: '#fde047', hill: '#f472b6', roof: '#e11d48', tree: '#9333ea', accent: '#22d3ee', portal: '#ec4899', enemy: '#8b5cf6', bossTint: '#7e22ce', regionLabel: 'Prizma Şatosu' },
+  { treeType: 'royal', sky: '#fde047', fog: '#fef9c3', ground: '#cbd5e1', path: '#f59e0b', hill: '#94a3b8', roof: '#991b1b', tree: '#ca8a04', accent: '#dc2626', portal: '#f59e0b', enemy: '#b91c1c', bossTint: '#7f1d1d', regionLabel: 'Taç Sarayı' },
+];
+
+const EXTRA_WORLD_PREFIXES = [
+  'Kadim', 'Büyülü', 'Gizemli', 'Işıklı', 'Gölge', 'Efsane',
+  'Sonsuz', 'Fırtına', 'Zaman', 'Kozmik', 'Kraliyet', 'Rüya',
+];
+
+const EXTRA_BOSS_TITLES = [
+  'Hükümdar', 'Ejderi', 'Muhafızı', 'Golemi', 'İmparatoru', 'Titanı',
+  'Şövalyesi', 'Büyücüsü', 'Lordu', 'Ankası',
+];
+
+for (let id = 16; id <= 100; id += 1) {
+  const theme = EXTRA_WORLD_THEMES[(id - 16) % EXTRA_WORLD_THEMES.length];
+  const tier = Math.floor((id - 16) / EXTRA_WORLD_THEMES.length);
+  const prefix = EXTRA_WORLD_PREFIXES[(id * 3 + tier) % EXTRA_WORLD_PREFIXES.length];
+  const bossTitle = EXTRA_BOSS_TITLES[(id * 7 + tier) % EXTRA_BOSS_TITLES.length];
+  const isMilestone = id % 10 === 0;
+  const step = id - 15;
+  RPG_WORLDS.push({
+    id,
+    name: `${prefix} ${theme.regionLabel} ${id === 100 ? 'Zirvesi' : id > 30 ? `#${id}` : ''}`.trim(),
+    subtitle: isMilestone
+      ? `${id}. Dünya — Büyük Bölüm Boss Arenası!`
+      : `${prefix} ${theme.regionLabel.toLowerCase()} toprakları (${id}/100)`,
+    skyColor: theme.sky,
+    fogColor: theme.fog,
+    groundColor: theme.ground,
+    pathColor: theme.path,
+    hillColor: theme.hill,
+    roofColor: theme.roof,
+    treeType: theme.treeType,
+    treeColor: theme.tree,
+    treeAccent: theme.accent,
+    portalColor: theme.portal,
+    enemyTint: theme.enemy,
+    bossName: id === 100 ? 'Mutlak Sayı Tanrısı' : `${prefix} ${theme.regionLabel.split(' ')[0]} ${bossTitle}`,
+    bossTint: theme.bossTint,
+    enemyScale: Number((6.3 + step * 0.55 + Math.floor(step / 10) * 1.4).toFixed(2)),
+    rewardScale: Number((6.8 + step * 0.62 + Math.floor(step / 10) * 1.5).toFixed(2)),
+  });
+}
+
 export interface RpgEnemyTemplate {
   id: string;
   name: string;

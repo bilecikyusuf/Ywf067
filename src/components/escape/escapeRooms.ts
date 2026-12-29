@@ -28,6 +28,8 @@ export interface EscapeChapterMeta {
   floorKind: 'wood' | 'marble';
 }
 
+export type EscapeLayoutType = 'corridor' | 'l-hall' | 'suite' | 'atrium' | 'chamber';
+
 export interface EscapeRoomDef {
   id: number; // 1..100
   idx: number; // 0..99
@@ -36,6 +38,7 @@ export interface EscapeRoomDef {
   subtitle: string;
   isVault: boolean;
   isFinale: boolean;
+  layoutType: EscapeLayoutType;
   containerKind: 'chest' | 'safe';
   containerCode: string; // 2 or 3 digits (no leading 0)
   containerLabel: string;
@@ -535,14 +538,28 @@ function buildRoomDef(id: number): EscapeRoomDef {
   const sB = shuffled[2];
   const keyLabel = isFinale ? 'Efsanevi Özgürlük Anahtarı' : KEY_LABELS[chapterIdx];
 
+  const layoutCycle: EscapeLayoutType[] = ['corridor', 'suite', 'l-hall', 'atrium', 'chamber'];
+  const layoutType: EscapeLayoutType = isFinale || isVault
+    ? 'atrium'
+    : layoutCycle[(id - 1 + Math.floor(chapterIdx / 2)) % layoutCycle.length];
+
+  const layoutLabelMap: Record<EscapeLayoutType, string> = {
+    corridor: 'Uzun Koridor',
+    'l-hall': 'L-Koridor',
+    suite: 'Çift Odalı Suit',
+    atrium: 'Yüksek Salon',
+    chamber: 'Yan Oyalı Oda',
+  };
+
   return {
     id,
     idx,
     chapter,
     name: baseName,
-    subtitle: `Seviye ${tier}/10 (${chapter.difficultyName}) · İşlemleri çöz, şifreleri bul!`,
+    subtitle: `${layoutLabelMap[layoutType]} · Seviye ${tier}/10 (${chapter.difficultyName})`,
     isVault,
     isFinale,
+    layoutType,
     containerKind,
     containerCode,
     containerLabel,

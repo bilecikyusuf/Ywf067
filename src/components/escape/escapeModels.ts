@@ -712,3 +712,193 @@ export function buildCandelabra(): THREE.Group {
   return g;
 }
 
+export function buildBatteryPickup(): { group: THREE.Group; glow: THREE.Mesh } {
+  const group = new THREE.Group();
+  const body = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.085, 0.085, 0.24, 14),
+    mkStd(0x1f2937, 0.35, 0.4)
+  );
+  body.position.y = 0.12;
+  group.add(body);
+
+  const label = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.088, 0.088, 0.12, 14),
+    new THREE.MeshStandardMaterial({
+      color: 0x22c55e,
+      emissive: 0x16a34a,
+      emissiveIntensity: 0.75,
+      roughness: 0.35,
+    })
+  );
+  label.position.y = 0.12;
+  group.add(label);
+
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.04, 10), mkBrass(0.22));
+  cap.position.y = 0.26;
+  group.add(cap);
+
+  const glow = new THREE.Mesh(
+    new THREE.TorusGeometry(0.16, 0.014, 8, 20),
+    new THREE.MeshBasicMaterial({ color: 0x4ade80, transparent: true, opacity: 0.75 })
+  );
+  glow.rotation.x = Math.PI / 2;
+  glow.position.y = 0.02;
+  group.add(glow);
+
+  return { group: enableShadows(group, true, false), glow };
+}
+
+export function buildCorridorArch(width: number, height: number, wallThickness = 0.42): THREE.Group {
+  const g = new THREE.Group();
+  const stone = mkStd(0x2a2623, 0.85, 0.06);
+  const trim = mkStd(0x3f3730, 0.72, 0.12);
+  const colW = 0.46;
+  for (const sx of [-1, 1]) {
+    const col = new THREE.Mesh(new THREE.BoxGeometry(colW, height, wallThickness + 0.18), stone);
+    col.position.set(sx * (width / 2 - colW / 2), height / 2, 0);
+    g.add(col);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(colW + 0.16, 0.22, wallThickness + 0.28), trim);
+    cap.position.set(sx * (width / 2 - colW / 2), height - 0.65, 0);
+    g.add(cap);
+    const base = new THREE.Mesh(new THREE.BoxGeometry(colW + 0.14, 0.28, wallThickness + 0.28), trim);
+    base.position.set(sx * (width / 2 - colW / 2), 0.14, 0);
+    g.add(base);
+  }
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(width + 0.08, 0.56, wallThickness + 0.22), trim);
+  beam.position.set(0, height - 0.28, 0);
+  g.add(beam);
+  return enableShadows(g);
+}
+
+export function buildWallSconce(): {
+  group: THREE.Group;
+  flame: THREE.Mesh;
+  light: THREE.PointLight;
+} {
+  const group = new THREE.Group();
+  const iron = mkStd(0x1e2024, 0.55, 0.75);
+  const brass = mkBrass(0.32);
+
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.34, 0.05), iron);
+  group.add(plate);
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.26), iron);
+  arm.position.set(0, -0.05, 0.14);
+  group.add(arm);
+  const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.04, 0.08, 10), brass);
+  cup.position.set(0, 0.02, 0.24);
+  group.add(cup);
+  const candle = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.046, 0.24, 10), mkStd(0xede2cb, 0.88, 0));
+  candle.position.set(0, 0.16, 0.24);
+  group.add(candle);
+
+  const flame = new THREE.Mesh(
+    new THREE.ConeGeometry(0.046, 0.15, 7),
+    new THREE.MeshBasicMaterial({ color: 0xffb347 })
+  );
+  flame.position.set(0, 0.35, 0.24);
+  flame.visible = false;
+  group.add(flame);
+
+  const light = new THREE.PointLight(0xff9b40, 0, 9.5, 1.8);
+  light.position.set(0, 0.44, 0.42);
+  group.add(light);
+
+  return { group, flame, light };
+}
+
+export function buildHandheldFlashlight(): {
+  group: THREE.Group;
+  lens: THREE.Mesh;
+} {
+  const group = new THREE.Group();
+  const bodyMat = mkStd(0x181c22, 0.4, 0.72);
+  const gripMat = mkStd(0x0c0e12, 0.88, 0.1);
+  const brass = mkBrass(0.24);
+
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.034, 0.28, 14), bodyMat);
+  barrel.rotation.x = Math.PI / 2;
+  group.add(barrel);
+
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.039, 0.039, 0.14, 14), gripMat);
+  grip.rotation.x = Math.PI / 2;
+  grip.position.z = 0.04;
+  group.add(grip);
+
+  const head = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.038, 0.09, 16), bodyMat);
+  head.rotation.x = Math.PI / 2;
+  head.position.z = -0.17;
+  group.add(head);
+
+  const bezel = new THREE.Mesh(new THREE.TorusGeometry(0.054, 0.008, 8, 18), brass);
+  bezel.position.z = -0.21;
+  group.add(bezel);
+
+  const lensMat = new THREE.MeshStandardMaterial({
+    color: 0xe2e8f0,
+    emissive: 0xfff3c4,
+    emissiveIntensity: 0,
+    roughness: 0.12,
+    metalness: 0.2,
+  });
+  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.05, 16), lensMat);
+  lens.rotation.y = Math.PI;
+  lens.position.z = -0.214;
+  group.add(lens);
+
+  const btn = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.014, 0.034), mkStd(0xdc2626, 0.5, 0.2));
+  btn.position.set(0, 0.04, -0.02);
+  group.add(btn);
+
+  return { group, lens };
+}
+
+export function buildHandheldLighter(): {
+  group: THREE.Group;
+  capPivot: THREE.Group;
+  flame: THREE.Mesh;
+} {
+  const group = new THREE.Group();
+  const brass = mkBrass(0.22);
+  const darkMetal = mkStd(0x2a2f38, 0.35, 0.85);
+
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.098, 0.028), brass);
+  group.add(body);
+
+  // Windproof chimney guard
+  const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.034, 0.022), darkMetal);
+  chimney.position.set(-0.008, 0.064, 0);
+  group.add(chimney);
+
+  // Flint wheel
+  const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.018, 12), mkSteel(0.25));
+  wheel.rotation.x = Math.PI / 2;
+  wheel.position.set(0.02, 0.062, 0);
+  group.add(wheel);
+
+  // Hinged flip cap
+  const capPivot = new THREE.Group();
+  capPivot.position.set(-0.034, 0.049, 0);
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.038, 0.028), brass);
+  cap.position.set(0.034, 0.019, 0);
+  capPivot.add(cap);
+  group.add(capPivot);
+
+  // Flame cone + inner blue core
+  const flame = new THREE.Mesh(
+    new THREE.ConeGeometry(0.018, 0.068, 8),
+    new THREE.MeshBasicMaterial({ color: 0xffa62b, transparent: true, opacity: 0.94 })
+  );
+  flame.position.set(-0.008, 0.112, 0);
+  flame.visible = false;
+  const inner = new THREE.Mesh(
+    new THREE.ConeGeometry(0.009, 0.032, 6),
+    new THREE.MeshBasicMaterial({ color: 0x60a5fa })
+  );
+  inner.position.set(0, -0.014, 0);
+  flame.add(inner);
+  group.add(flame);
+
+  return { group, capPivot, flame };
+}
+
+

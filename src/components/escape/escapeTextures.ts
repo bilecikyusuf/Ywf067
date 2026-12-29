@@ -19,7 +19,10 @@ function finalizeColorTex(
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
-  tex.anisotropy = Math.max(1, anisotropy);
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = Math.min(8, Math.max(1, anisotropy));
   tex.needsUpdate = true;
   return tex;
 }
@@ -50,14 +53,15 @@ export function createEscapeTextures(maxAnisotropy: number): EscapeTexturePack {
     const shade = 48 + ((i * 17) % 24);
     wf.fillStyle = `rgb(${shade + 22}, ${shade + 2}, ${shade - 14})`;
     wf.fillRect(0, i * ph + 2, 512, ph - 4);
-    // Grain streaks
+    // Seamless periodic grain streaks (start & end Y match exactly!)
     for (let g = 0; g < 22; g += 1) {
       wf.strokeStyle = g % 2 === 0 ? 'rgba(20,10,5,0.22)' : 'rgba(130,90,55,0.16)';
       wf.lineWidth = 1 + (g % 2);
       const y = i * ph + 4 + ((g * 9.7) % (ph - 8));
+      const amp = ((g % 5) - 2) * 1.4;
       wf.beginPath();
       wf.moveTo(0, y);
-      wf.bezierCurveTo(170, y + ((g % 5) - 2) * 2, 340, y - ((g % 3) - 1) * 2, 512, y);
+      wf.bezierCurveTo(170, y + amp, 340, y - amp, 512, y);
       wf.stroke();
     }
     const seamX = ((i * 173 + 90) % 420) + 45;
@@ -103,9 +107,13 @@ export function createEscapeTextures(maxAnisotropy: number): EscapeTexturePack {
     const y = (i * 53) % 512;
     const rad = 12 + (i % 24);
     dp.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.018)' : 'rgba(0,0,0,0.03)';
-    dp.beginPath();
-    dp.arc(x, y, rad, 0, Math.PI * 2);
-    dp.fill();
+    for (const ox of [-512, 0, 512]) {
+      const wx = x + ox;
+      if (wx + rad < 0 || wx - rad > 512) continue;
+      dp.beginPath();
+      dp.arc(wx, y, rad, 0, Math.PI * 2);
+      dp.fill();
+    }
   }
   // Subtle wainscoting panel lines
   dp.strokeStyle = 'rgba(255,230,190,0.08)';

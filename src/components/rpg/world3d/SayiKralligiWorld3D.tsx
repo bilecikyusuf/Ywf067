@@ -249,7 +249,7 @@ export function SayiKralligiWorld3D({
 
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = fastMode ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
-    if (!fastMode) renderer.toneMappingExposure = 1.08;
+    if (!fastMode) renderer.toneMappingExposure = 0.96;
     // Cap pixel ratio aggressively in fast mode for 4K smartboards (up to 4x fewer pixels!)
     renderer.setPixelRatio(fastMode ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.shadowMap.enabled = !fastMode;
@@ -269,6 +269,7 @@ export function SayiKralligiWorld3D({
       const pmremGenerator = new THREE.PMREMGenerator(renderer);
       envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
       scene.environment = envTex;
+      scene.environmentIntensity = 0.26;
       pmremGenerator.dispose();
     }
 
@@ -277,27 +278,27 @@ export function SayiKralligiWorld3D({
     _currentLook.set(heroPosRef.current.x, 1.2, heroPosRef.current.z);
     camera.lookAt(_currentLook);
 
-    // Enhanced PBR 3-point sunlight + cool sky fill + warm bounce rig
-    const hemi = new THREE.HemisphereLight('#dff3ff', '#5d8a42', fastMode ? 1.15 : 0.96);
+    // Balanced PBR sunlight + cool sky fill + crisp shadows (no chalky washout)
+    const hemi = new THREE.HemisphereLight('#cfe8ff', '#2a4d2c', fastMode ? 0.72 : 0.54);
     scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight('#fff2d2', fastMode ? 1.45 : 2.05);
+    const sun = new THREE.DirectionalLight('#fff2d4', fastMode ? 1.65 : 2.1);
     sun.position.set(18, 28, 20);
     sun.castShadow = !fastMode;
     if (sun.castShadow) {
-      sun.shadow.mapSize.set(1024, 1024);
+      sun.shadow.mapSize.set(2048, 2048);
       sun.shadow.camera.near = 4;
       sun.shadow.camera.far = 75;
       sun.shadow.camera.left = -28;
       sun.shadow.camera.right = 28;
       sun.shadow.camera.top = 28;
       sun.shadow.camera.bottom = -28;
-      sun.shadow.bias = -0.0005;
-      sun.shadow.normalBias = 0.025;
+      sun.shadow.bias = -0.0002;
+      sun.shadow.normalBias = 0.045;
     }
     scene.add(sun);
 
-    const rim = new THREE.DirectionalLight('#a8dbff', fastMode ? 0.42 : 0.72);
+    const rim = new THREE.DirectionalLight('#93c5fd', fastMode ? 0.25 : 0.3);
     rim.position.set(-18, 14, -18);
     scene.add(rim);
 
@@ -474,27 +475,24 @@ export function SayiKralligiWorld3D({
       ground.receiveShadow = !fastMode;
       worldGroup.add(ground);
 
-      // Stylized paths connecting village, portal & boss arena
+      // Stylized paths connecting village, portal & boss arena (non-overlapping top faces!)
       const pathMat = makeWorldMat({
         color: w.pathColor,
         roughness: 0.9,
         metalness: 0.0,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-        polygonOffsetUnits: -1,
       });
-      const mainRoad = new THREE.Mesh(new THREE.BoxGeometry(25, 0.08, 3.4), pathMat);
-      mainRoad.position.set(2.5, 0.04, 0.4);
+      const mainRoad = new THREE.Mesh(new THREE.BoxGeometry(25, 0.09, 3.4), pathMat);
+      mainRoad.position.set(2.5, 0.045, 0.4);
       mainRoad.receiveShadow = !fastMode;
       worldGroup.add(mainRoad);
 
-      const villageRoad = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.08, 12), pathMat);
-      villageRoad.position.set(-6.8, 0.04, 1.8);
+      const villageRoad = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.08, 6.2), pathMat);
+      villageRoad.position.set(-6.8, 0.04, 5.2);
       villageRoad.receiveShadow = !fastMode;
       worldGroup.add(villageRoad);
 
-      const portalRoad = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.08, 13.5), pathMat);
-      portalRoad.position.set(-0.5, 0.04, -5.8);
+      const portalRoad = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.08, 11.4), pathMat);
+      portalRoad.position.set(-0.5, 0.04, -7.0);
       portalRoad.receiveShadow = !fastMode;
       worldGroup.add(portalRoad);
 
