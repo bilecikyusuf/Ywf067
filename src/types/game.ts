@@ -4,6 +4,7 @@ export type GameScreen =
   | 'LAUNCHER'
   | 'SAYI_KRALLIGI'
   | 'SERBEST_DUNYA'
+  | 'ESCAPE_ROOM'
   | 'GRADE_SELECT'
   | 'TITLE_MENU'
   | 'PLAYING'

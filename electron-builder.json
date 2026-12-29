@@ -1,17 +1,17 @@
 {
-  "appId": "com.sayiarenasi.matematik",
-  "productName": "Sayı Arenası",
-  "copyright": "Sayı Arenası Matematik Oyunu",
+  "appId": "com.novaplay.launcher",
+  "productName": "NovaPlay Launcher",
+  "copyright": "NovaPlay Launcher",
   "extraMetadata": {
-    "name": "sayi-arenasi",
-    "version": "1.7.0",
-    "description": "Akilli tahta uyumlu 5-8. sinif matematik oyunu",
+    "name": "novaplay-launcher",
+    "version": "1.9.0",
+    "description": "NovaPlay Launcher — 4 oyunluk masaüstü oyun başlatıcısı ve doğrudan kısayol desteği",
     "main": "electron/main.cjs",
     "author": {
-      "name": "Sayi Arenasi",
-      "email": "iletisim@sayiarenasi.app"
+      "name": "NovaPlay Launcher",
+      "email": "iletisim@novaplay.app"
     },
-    "homepage": "https://sayiarenasi.app"
+    "homepage": "https://novaplay.app"
   },
   "npmRebuild": false,
   "directories": {
@@ -20,6 +20,8 @@
   "files": [
     "dist/**/*",
     "electron/**/*",
+    "public/novaplay-icon.png",
+    "public/novaplay-icon.jpg",
     "public/pwa-512x512.png",
     "package.json",
     "!node_modules/**/*"
@@ -29,29 +31,29 @@
       { "target": "nsis", "arch": ["x64"] },
       { "target": "portable", "arch": ["x64"] }
     ],
-    "icon": "public/pwa-512x512.png"
+    "icon": "public/novaplay-icon.png"
   },
   "nsis": {
     "oneClick": false,
     "allowToChangeInstallationDirectory": true,
     "createDesktopShortcut": true,
-    "shortcutName": "Sayı Arenası",
-    "artifactName": "Sayi-Arenasi-Kurulum-${version}-${arch}.${ext}"
+    "shortcutName": "NovaPlay Launcher",
+    "artifactName": "NovaPlay-Launcher-Kurulum-${version}-${arch}.${ext}"
   },
   "portable": {
-    "artifactName": "Sayi-Arenasi-Tasinabilir-${version}-${arch}.${ext}"
+    "artifactName": "NovaPlay-Launcher-Tasinabilir-${version}-${arch}.${ext}"
   },
   "linux": {
     "target": [
       { "target": "AppImage", "arch": ["x64"] },
       { "target": "deb", "arch": ["x64"] }
     ],
-    "category": "Education",
-    "maintainer": "Sayi Arenasi <iletisim@sayiarenasi.app>",
-    "vendor": "Sayi Arenasi",
-    "icon": "public/pwa-512x512.png",
-    "synopsis": "Akilli tahta uyumlu sinif ici matematik oyunu",
-    "description": "5-8. sinif matematik oyunlari. Pardus (ETAP) ve Ubuntu uyumludur.",
-    "artifactName": "Sayi-Arenasi-Pardus-${version}-${arch}.${ext}"
+    "category": "Game",
+    "maintainer": "NovaPlay Launcher <iletisim@novaplay.app>",
+    "vendor": "NovaPlay Launcher",
+    "icon": "public/novaplay-icon.png",
+    "synopsis": "NovaPlay Launcher masaüstü oyun başlatıcısı",
+    "description": "NovaPlay Launcher: Sayı Arenası, Sayı Krallığı, Serbest Dünya ve Kilitli Oda (Kaçış 3D - 100 Oda). Pardus ve Ubuntu uyumludur.",
+    "artifactName": "NovaPlay-Launcher-Linux-${version}-${arch}.${ext}"
   }
 }

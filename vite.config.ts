@@ -20,11 +20,11 @@ export default defineConfig(() => {
               includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
               manifest: {
                 id: '/',
-                name: 'Sayı Arenası — Akıllı Tahta Matematik Oyunu',
-                short_name: 'Sayı Arenası',
+                name: 'NovaPlay Launcher',
+                short_name: 'NovaPlay Launcher',
                 description:
-                  'Akıllı tahta, Windows ve Pardus uyumlu 5–8. sınıf matematik oyunu.',
-                theme_color: '#1d4ed8',
+                  'Sayı Arenası, Sayı Krallığı, Serbest Dünya ve Kilitli Oda 3D (100 Oda) oyunlarını tek yerde sunan NovaPlay Launcher.',
+                theme_color: '#0b1020',
                 background_color: '#f4f6f9',
                 display: 'standalone',
                 start_url: '/',

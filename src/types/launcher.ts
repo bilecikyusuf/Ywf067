@@ -1,6 +1,37 @@
+import escapeCoverImg from '../assets/images/escape_room_cover_1798569336411.jpg';
+import escapeLabImg from '../assets/images/escape_alchemy_lab_1798569336226.jpg';
+import escapeVaultImg from '../assets/images/escape_vault_final_1798569336914.jpg';
+
 export type LauncherGameId = 'sayi-arenasi' | 'oyun-2' | 'oyun-3' | 'oyun-4';
 
 export type LauncherGameStatus = 'ready' | 'coming_soon';
+
+export interface NovaPlayBridge {
+  isElectron?: boolean;
+  createGameShortcut: (
+    gameId: LauncherGameId,
+    gameTitle: string
+  ) => Promise<{ ok: boolean; path?: string; error?: string }>;
+  removeGameShortcut: (
+    gameId: LauncherGameId,
+    gameTitle: string
+  ) => Promise<{ ok: boolean }>;
+}
+
+declare global {
+  interface Window {
+    novaPlayAPI?: NovaPlayBridge;
+  }
+}
+
+/**
+ * Resolves public assets safely on BOTH web ('/') and Electron file:// ('./').
+ */
+export function resolvePublicAsset(relPath: string): string {
+  const clean = relPath.replace(/^\/+/, '');
+  const base = import.meta.env.BASE_URL || './';
+  return `${base.endsWith('/') ? base : `${base}/`}${clean}`;
+}
 
 export interface GamePatchNote {
   version: string;
@@ -11,11 +42,11 @@ export interface GamePatchNote {
 
 export interface SystemSpecTier {
   os: string;
-  browser: string;
   cpu: string;
   ram: string;
   gpu: string;
   storage: string;
+  input: string;
 }
 
 export interface GameSceneSlot {
@@ -48,42 +79,51 @@ export interface LauncherGameEntry {
   sizeLabel: string;
 }
 
-export const LAUNCHER_VERSION = '1.7.0';
+export const LAUNCHER_BRAND = 'NovaPlay Launcher';
+export const LAUNCHER_VERSION = '1.9.0';
 
 export const GLOBAL_PATCH_NOTES: GamePatchNote[] = [
   {
-    version: '1.7.0',
+    version: '1.9.0',
     date: 'Güncel Sürüm',
+    title: 'Kilitli Oda 100 Oda & Korku Modu, Arkadaşlar & Sunucular, PBR 3D Yenileme',
+    items: [
+      'Kilitli Oda artık 10 temalı bölümde toplam 100 odalı dev bir korku kaçış macerası! Zincirleme sandık→kapı bulmacaları, şimşek çakmaları, sönüp açılan ışıklar ve 3 hatalı denemede korkutma (jumpscare) eklendi.',
+      'Kilitli Oda’ya hesap girişli ana menü ve çevrimiçi birlikte oynama (co-op) + sohbet eklendi.',
+      'NovaPlay başlatıcıya Arkadaşlar listesi, anlık çevrimiçi oyuncular, Açık Sunucular tarayıcısı ve internet zorunluluğu eklendi.',
+      'Sayı Krallığı ve Serbest Dünya’nın 3D grafikleri PBR dokular, yeni mimari evler, detaylı arabalar, ışıklandırma ve gölgelerle sıfırdan yenilendi.',
+    ],
+  },
+  {
+    version: '1.8.0',
+    date: 'Önceki Sürüm',
+    title: 'NovaPlay Başlatıcı, Kilitli Oda 3D & Doğrudan Kısayollar',
+    items: [
+      'Başlatıcı adı NovaPlay olarak yenilendi; yeni uygulama logosu ve arka plan tasarlandı.',
+      '04. oyun “Kilitli Oda: Kaçış 3D” sıfırdan PBR 3D grafiklerle yayınlandı (3 oda, kasa ve şifre bulmacaları).',
+      'Masaüstü uygulamasında oyun kurulduğunda doğrudan o oyunu başlatıcı olmadan açan masaüstü kısayolu oluşturuluyor.',
+      'Masaüstü uygulamasında kaybolan tüm ekran görüntüleri düzeltildi.',
+      'Sistem gereksinimlerinden tarayıcı şartı kaldırıldı; tüm değerler uygulama sürümüne göre güncellendi.',
+    ],
+  },
+  {
+    version: '1.7.0',
+    date: 'Önceki Sürüm',
     title: 'Başlatıcı Yenilendi & Serbest Dünya Tam Sürüm',
     items: [
-      'Riot Client tarzı tek oyun odaklı yeni Başlatıcı arayüzü eklendi; tüm oyunlar artık Başlatıcı üzerinden yüklenip kaldırılabiliyor.',
+      'Ana Bölge ekranı, oyunlara göre filtrelenebilir 12 gerçek ekran görüntüsü ve tek oyun odaklı sayfalar eklendi.',
       'Serbest Dünya beta sürecinden çıkıp Tam Sürüm (30 bölge) olarak yayınlandı.',
-      'Her oyun için detaylı oyun anlatımı, Güncelleme ve Yama Notları ve Sistem Gereksinimleri eklendi.',
-      'Oyunların içine doğrudan açılabilen Güncelleme Notları penceresi eklendi.',
-      'Serbest Dünya’da koyduğun blokların üstüne çıkma, merdiven tırmanma ve blok üzerinden zıplama eklendi.',
-      '04. Yeni Oyun kartı (turuncu arka plan + anahtar simgesi) kütüphaneye eklendi.',
-      'Başlatıcı ekranındaki FPS sayacı gizlendi; oyun içi FPS ölçümü sınırsız olarak çalışmaya devam ediyor.',
+      'Serbest Dünya’da koyduğun blokların üstüne çıkma ve zıplama eklendi.',
     ],
   },
   {
     version: '1.6.3',
-    date: 'Önceki Sürüm',
+    date: 'Eski Sürüm',
     title: '1. Şahıs Fare Kilidi, 30 Bölge & 100.000+ Soru Motoru',
     items: [
-      '2. ve 3. oyuna 3. Şahıs, 1. Şahıs (fare kilitli) ve Kuş Bakışı kamera modları eklendi.',
-      'Ayarlara fare hassasiyet çubuğu (0.2x–3.0x) eklendi.',
-      'Tüm sınıflara sınıf başına 100.000+ benzersiz soru üreten motor ve tekrar önleme hafızası eklendi.',
+      'Sayı Krallığı ve Serbest Dünya’ya 1. Şahıs, 3. Şahıs ve Kuş Bakışı kamera modları eklendi.',
+      'Tüm sınıflar için sınıf başına 100.000+ benzersiz soru üreten motor ve tekrar önleme hafızası eklendi.',
       'Koşu hızı, can ve hasar artıran 8 evcil hayvan eklendi.',
-    ],
-  },
-  {
-    version: '1.6.0',
-    date: 'Önceki Sürüm',
-    title: 'Yeni VS Arena, Büyük Dükkan Evi & Hibrit Hesap',
-    items: [
-      'Boss savaşlarına gerilim müziği, vuruş günlüğü ve yeni efektler eklendi.',
-      'Yürünebilir Büyük 3D Dükkan Evi (Zırhlar, Kılıçlar, Petler, İksirler) inşa edildi.',
-      'Google gerektirmeyen yerel + sunucu hibrit hesap sistemi eklendi.',
     ],
   },
 ];
@@ -100,7 +140,7 @@ export const LAUNCHER_GAMES: LauncherGameEntry[] = [
       'Akıllı tahtada iki takım hâlinde veya tek başına oynayabileceğin matematik yarışması. Görünümler 3D, Birim Merdiveni, Matematik Yılanı ve Turnuva Modu bir arada.',
     fullDescription: [
       'Sayı Arenası, sınıf ortamında akıllı tahta veya bilgisayarda iki takım hâlinde ya da tek başına oynanabilen hızlı bir matematik yarışmasıdır. Anaokulundan 12. sınıfa kadar tüm müfredata uygun sorular içerir.',
-      'Her sınıf seviyesi için 100.000’den fazla benzersiz soru kombinasyonu üretilir ve güçlü tekrar önleme hafızası sayesinde aynı sorular neredeyse hiç karşına çıkmaz. İstersen zorluk seviyesini seçip halat çekme, hızlı bas, XOX, matematik yılanı veya turnuva modlarını oynayabilirsin.',
+      'Her sınıf seviyesi için 100.000’den fazla benzersiz soru kombinasyonu üretilir ve güçlü tekrar önleme hafızası sayesinde aynı sorular neredeyse hiç karşına çıkmaz.',
     ],
     highlights: [
       'Her sınıf için 100.000+ benzersiz soru kombinasyonu & tekrar önleme hafızası',
@@ -117,67 +157,57 @@ export const LAUNCHER_GAMES: LauncherGameEntry[] = [
         id: 'sa-1',
         title: 'Sınıf Seçimi',
         caption: 'Anaokulu, İlkokul, Ortaokul ve Lise seviyeleri',
-        imageSrc: '/assets/aistudio/image_a8ad7dd5.png',
+        imageSrc: resolvePublicAsset('assets/aistudio/image_a8ad7dd5.png'),
       },
       {
         id: 'sa-2',
         title: 'Ana Menü & Mod Seçimi',
         caption: 'Takım isimleri, ünite seçimi, zorluk ve Turnuva Modu',
-        imageSrc: '/assets/aistudio/image_94db0b6b.png',
+        imageSrc: resolvePublicAsset('assets/aistudio/image_94db0b6b.png'),
       },
       {
         id: 'sa-3',
         title: 'Tüm Oyun Modları',
         caption: 'Halat Çekme’den Matematik Yılanı’na 10 farklı mod',
-        imageSrc: '/assets/aistudio/image_f743c5a9.png',
+        imageSrc: resolvePublicAsset('assets/aistudio/image_f743c5a9.png'),
       },
     ],
     patchNotes: [
       {
-        version: '1.7.0',
+        version: '1.8.0',
         date: 'Güncel Sürüm',
+        title: 'Doğrudan Kısayol & Çevrimdışı Görsel Düzeltmesi',
+        items: [
+          'Kurulduğunda NovaPlay olmadan doğrudan açan masaüstü kısayolu desteği eklendi.',
+          'Uygulama içi ekran görüntülerinin yüklenmeme sorunu giderildi.',
+        ],
+      },
+      {
+        version: '1.7.0',
+        date: 'Önceki Sürüm',
         title: 'Başlatıcı Entegrasyonu & Oyun İçi Yama Notları',
         items: [
           'Başlatıcı üzerinden yükle/kaldır desteği eklendi.',
           'Oyun içine doğrudan açılan Yama Notları ve Sistem Gereksinimleri eklendi.',
-          'Klavye otomatik doldurma hatasına karşı ek koruma sağlandı.',
-        ],
-      },
-      {
-        version: '1.6.3',
-        date: 'Önceki Sürüm',
-        title: '100.000+ Soru Motoru & Tekrar Önleme',
-        items: [
-          'Tüm sınıf seviyelerinde (0–12) sınıf başına 100.000+ soru kombinasyonu aktif edildi.',
-          '8.000 kayıtlık hızlı tekrar önleme hafızası eklendi.',
-        ],
-      },
-      {
-        version: '1.5.0',
-        date: 'Eski Sürüm',
-        title: 'Turnuva Modu & Yeni Oyunlar',
-        items: [
-          '4 ve 8 takımlı Turnuva Modu ve Yanlış Sorular Karnesi eklendi.',
-          'Görünümler & Kapanan Küp 3D ve Birim Merdiveni modları geliştirildi.',
         ],
       },
     ],
     systemRequirements: {
       minimum: {
-        os: 'Windows 10 / macOS 12 / Android 10 / Akıllı Tahta',
-        browser: 'Chrome, Edge veya Firefox (güncel)',
+        os: 'Windows 10 / Pardus 21 / macOS 12 / Android 10',
         cpu: 'Çift çekirdekli 1.6 GHz',
         ram: '2 GB RAM',
-        gpu: 'Temel WebGL desteği',
+        gpu: 'Donanım hızlandırmalı 2D/WebGL',
         storage: '50 MB boş alan',
+        input: 'Klavye, Fare veya Dokunmatik Ekran',
       },
       recommended: {
-        os: 'Windows 11 / macOS 14 / Güncel Tablet',
-        browser: 'Chrome veya Masaüstü Uygulaması (v1.7.0)',
+        os: 'Windows 11 / Pardus 23 / macOS 14',
         cpu: 'Dört çekirdekli 2.4 GHz+',
         ram: '4 GB RAM+',
-        gpu: 'Donanım hızlandırmalı WebGL 2',
+        gpu: 'Harici veya güçlü dahili GPU',
         storage: '200 MB boş alan',
+        input: 'Akıllı Tahta veya Fare + Klavye',
       },
     },
     coverAlt: 'Akıllı tahtada halat çekme matematik yarışı yapan öğrenciler illüstrasyonu',
@@ -195,7 +225,7 @@ export const LAUNCHER_GAMES: LauncherGameEntry[] = [
       '3D kahramanını oluştur, 1. Şahıs (fare kilitli) veya 3. Şahıs kamerayla gez, dev Boss’larla gerilim müziği eşliğinde VS arenada savaş ve Büyük Dükkan Evi’ne gir!',
     fullDescription: [
       'Sayı Krallığı, 15 farklı 3D dünyada geçen aksiyon ve macera dolu bir matematik RPG oyunudur. Kendi kahramanını tasarlayıp görevler alır, düşmanlarla ve dev Boss’larla matematik sorularını çözerek savaşırsın.',
-      'Yürünebilir Büyük 3D Dükkan Evi’nde zırhlar, kılıçlar, evcil hayvanlar ve iksirler ayrı reyonlarda seni bekler. 8 farklı evcil hayvan koşu hızını, canını ve saldırı gücünü artırır; 1. Şahıs fare kilitli bakış açısıyla dünyayı bizzat içeriden gezebilirsin.',
+      'Yürünebilir Büyük 3D Dükkan Evi’nde zırhlar, kılıçlar, evcil hayvanlar ve iksirler ayrı reyonlarda seni bekler. 8 farklı evcil hayvan koşu hızını, canını ve saldırı gücünü artırır.',
     ],
     highlights: [
       'Yeni VS arena: uçan mermiler, vuruş günlüğü, Boss gerilim müziği ve efektler',
@@ -212,75 +242,63 @@ export const LAUNCHER_GAMES: LauncherGameEntry[] = [
         id: 'sk-1',
         title: 'Altın Çöl 3D Dünya',
         caption: 'Dükkan Evi, Bilge Dede, Portal ve canavarlar',
-        imageSrc: '/assets/aistudio/image_35029480.png',
+        imageSrc: resolvePublicAsset('assets/aistudio/image_35029480.png'),
       },
       {
         id: 'sk-2',
         title: 'Boss VS Arenası',
         caption: 'Kum Firavunu Boss savaşı, yetenekler ve iksirler',
-        imageSrc: '/assets/aistudio/image_6d980938.png',
+        imageSrc: resolvePublicAsset('assets/aistudio/image_6d980938.png'),
       },
       {
         id: 'sk-3',
         title: '15 Dünya Haritası',
         caption: 'Zümrüt Çayır’dan Sonsuz Taç Sarayı’na 15 bölge',
-        imageSrc: '/assets/aistudio/image_c2e47665.png',
+        imageSrc: resolvePublicAsset('assets/aistudio/image_c2e47665.png'),
       },
       {
         id: 'sk-4',
         title: 'Bilge Dede Görevleri',
         caption: 'Hikâye görevleri ve ödül sistemi',
-        imageSrc: '/assets/aistudio/image_ea8d8a27.png',
+        imageSrc: resolvePublicAsset('assets/aistudio/image_ea8d8a27.png'),
       },
     ],
     patchNotes: [
       {
-        version: '1.7.0',
+        version: '1.8.0',
         date: 'Güncel Sürüm',
-        title: 'Yama Notları Penceresi & Başlatıcı Kurulumu',
+        title: 'Doğrudan Kısayol & Çevrimdışı Görsel Düzeltmesi',
+        items: [
+          'Kurulduğunda doğrudan masaüstü kısayolu oluşturma desteği eklendi.',
+          'Tüm ekran görüntüleri çevrimdışı masaüstü sürümünde görünür hâle getirildi.',
+        ],
+      },
+      {
+        version: '1.7.0',
+        date: 'Önceki Sürüm',
+        title: 'Yama Notları Penceresi & Kamera İyileştirmesi',
         items: [
           'Oyun içi üst bara doğrudan açılan Güncelleme Notları penceresi eklendi.',
-          'Başlatıcıdan yükleme/kaldırma desteği tamamlandı.',
           '1. Şahıs bakışta nişangâh ve fare kilidi iyileştirildi.',
-        ],
-      },
-      {
-        version: '1.6.3',
-        date: 'Önceki Sürüm',
-        title: 'Kamera Modları, Fare Hassasiyeti & Evcil Hayvan Güçleri',
-        items: [
-          '3. Şahıs, 1. Şahıs (fare kilitli) ve Kuş Bakışı kamera modları eklendi.',
-          'Ayarlara 0.2x–3.0x fare hassasiyeti eklendi.',
-          '8 evcil hayvana koşu hızı (+%55’e kadar), can ve saldırı bonusu eklendi.',
-        ],
-      },
-      {
-        version: '1.6.0',
-        date: 'Eski Sürüm',
-        title: 'Büyük Dükkan Evi & Yeni VS Arena',
-        items: [
-          'Yürünebilir Büyük 3D Dükkan Evi (4 ayrı bölüm) eklendi.',
-          'Boss savaşlarına gerilim müziği, uçan mermiler ve canlı vuruş günlüğü eklendi.',
-          'Google gerektirmeyen yerel + sunucu hibrit hesap sistemi eklendi.',
         ],
       },
     ],
     systemRequirements: {
       minimum: {
-        os: 'Windows 10 / macOS 12 / Android 10',
-        browser: 'Chrome / Edge (WebGL aktif)',
+        os: 'Windows 10 / Pardus 21 / macOS 12 / Android 10',
         cpu: 'Çift çekirdekli 2.0 GHz',
         ram: '4 GB RAM',
-        gpu: 'Intel HD 4000 veya dengi WebGL GPU',
+        gpu: 'Intel HD 4000 veya dengi 3D GPU',
         storage: '120 MB boş alan',
+        input: 'Klavye + Fare (veya Dokunmatik)',
       },
       recommended: {
-        os: 'Windows 11 / macOS 14',
-        browser: 'Chrome veya Masaüstü Uygulaması (v1.7.0)',
+        os: 'Windows 11 / Pardus 23 / macOS 14',
         cpu: 'Dört çekirdekli 2.8 GHz+',
         ram: '8 GB RAM+',
-        gpu: 'Donanım hızlandırmalı WebGL 2 GPU',
+        gpu: 'Donanım hızlandırmalı 3D GPU',
         storage: '300 MB boş alan',
+        input: 'Klavye + Fare',
       },
     },
     coverAlt: 'Güneşli köyde genç kahraman, bilge dede, mavi slime ve kırmızı ejderha illüstrasyonu',
@@ -295,14 +313,14 @@ export const LAUNCHER_GAMES: LauncherGameEntry[] = [
     statusLabel: '3D · Tam Sürüm',
     meta: '30 Özel Bölge · 300 Kıyafet · Arabalar · FPS/TPS',
     summary:
-      'Beta’dan çıktı! 30 benzersiz bölgede arabalarla gez, binaların içine gir, bloklarla şehirler inşa et, evcil hayvanınla hızlanıp arkadaşlarınla çevrimiçi oyna.',
+      'Beta’dan çıktı! 30 benzersiz bölgede arabalarla gez, binaların içine gir, blokların üstüne tırmanıp şehirler inşa et, evcil hayvanınla hızlan!',
     fullDescription: [
-      'Serbest Dünya artık Tam Sürüm! 30 farklı isimli ve temalı açık dünya bölgesinde özgürce dolaşabilir, arabanı sürebilir, girilebilir evlerin içine girip yatakta uyuyabilir ve renkli bloklarla kendi yapılarını inşa edebilirsin.',
-      '300 kıyafetli dolabından tarzını seçebilir, gündüz-gece döngüsünün tadını çıkarabilir ve Soru VS arenalarında ödüller kazanabilirsin. Evcil hayvanın yanında dolaşarak hem hızını hem canını hem de saldırı gücünü artırır; arkadaşlarınla oda kurup çevrimiçi oynayabilirsin.',
+      'Serbest Dünya artık Tam Sürüm! 30 farklı isimli ve temalı açık dünya bölgesinde özgürce dolaşabilir, arabanı sürebilir, girilebilir evlerin içine girip yatakta uyuyabilir ve koyduğun blokların üstüne tırmanıp kendi yapılarını inşa edebilirsin.',
+      '300 kıyafetli dolabından tarzını seçebilir, gündüz-gece döngüsünün tadını çıkarabilir ve Soru VS arenalarında ödüller kazanabilirsin.',
     ],
     highlights: [
       '30 özel isimli ve temalı açık dünya bölgesi (dev okyanus ve geniş görüş mesafesi)',
-      '1. Şahıs (fare kilitli + hassasiyet), 3. Şahıs ve Kuş Bakışı kamera modları',
+      'Koyduğun blokların üstüne çıkma, basamak tırmanma ve blok üzerinden zıplama',
       'Girilebilir evler, 300 kıyafet, arabalar, gündüz-gece döngüsü ve evcil hayvan desteği',
     ],
     controlsSummary: [
@@ -315,82 +333,69 @@ export const LAUNCHER_GAMES: LauncherGameEntry[] = [
         id: 'sd-1',
         title: 'Serbest Dünya Meydanı',
         caption: 'Evler, renkli bloklar (üstüne çıkılabilir!) ve evcil hayvanlar',
-        imageSrc: '/assets/aistudio/image_fe09e051.png',
+        imageSrc: resolvePublicAsset('assets/aistudio/image_fe09e051.png'),
       },
       {
         id: 'sd-2',
         title: 'Girilebilir 3D Ev İçi',
         caption: 'Benim Evim: yatak, zıplama alanı, TV, dolap ve boya',
-        imageSrc: '/assets/aistudio/image_7d4e7efd.png',
+        imageSrc: resolvePublicAsset('assets/aistudio/image_7d4e7efd.png'),
       },
       {
         id: 'sd-3',
         title: '30 Bölge Haritası',
         caption: 'Açık dünya bölgeleri ve kilit açma sistemi',
-        imageSrc: '/assets/aistudio/image_513ef175.png',
+        imageSrc: resolvePublicAsset('assets/aistudio/image_513ef175.png'),
       },
       {
         id: 'sd-4',
         title: 'Soru VS Arenası',
         caption: 'Tüm derslerden canavarlarla VS soruları',
-        imageSrc: '/assets/aistudio/image_dcf01313.png',
+        imageSrc: resolvePublicAsset('assets/aistudio/image_dcf01313.png'),
       },
       {
         id: 'sd-5',
         title: 'Çevrimiçi Oda Sistemi',
         caption: '6 haneli oda koduyla arkadaşlarınla oyna',
-        imageSrc: '/assets/aistudio/image_c232bf32.png',
+        imageSrc: resolvePublicAsset('assets/aistudio/image_c232bf32.png'),
       },
     ],
     patchNotes: [
       {
-        version: '1.7.0',
+        version: '1.8.0',
         date: 'Güncel Sürüm',
-        title: 'Beta’dan Çıktı · Tam Sürüm & Bloklara Tırmanma!',
+        title: 'Doğrudan Kısayol & Çevrimdışı Görsel Düzeltmesi',
+        items: [
+          'Kurulduğunda doğrudan masaüstü kısayolu oluşturma desteği eklendi.',
+          'Tüm ekran görüntüleri çevrimdışı masaüstü sürümünde görünür hâle getirildi.',
+        ],
+      },
+      {
+        version: '1.7.0',
+        date: 'Önceki Sürüm',
+        title: 'Beta’dan Çıktı · Bloklara Tırmanma!',
         items: [
           'Serbest Dünya beta etiketini kaldırıp 3D Tam Sürüm olarak yayınlandı.',
-          'Koyduğun blokların üstüne çıkma, basamak gibi tırmanma ve blok üzerinden zıplama eklendi.',
-          'Oyun içine doğrudan açılan Yama Notları penceresi eklendi.',
-          'Otomatik doldurma kaynaklı klavye hatası tamamen giderildi.',
-        ],
-      },
-      {
-        version: '1.6.3',
-        date: 'Önceki Sürüm',
-        title: '30 Bölge, Uzak Görüş & 1. Şahıs Fare Kilidi',
-        items: [
-          'Özel isimli ve temalı 30 benzersiz açık dünya bölgesi eklendi.',
-          'Geniş okyanus (660×660) ve 560m görüş mesafesi ayarlandı.',
-          '3. Şahıs, 1. Şahıs (fare kilitli) ve Kuş Bakışı kamera modları eklendi.',
-          'Evcil hayvan hız, can ve saldırı bonusları aktif edildi.',
-        ],
-      },
-      {
-        version: '1.5.0',
-        date: 'Eski Sürüm',
-        title: 'Girilebilir Evler, Arabalar & 300 Kıyafet',
-        items: [
-          'İçine girilebilen evler, yatak, zıplama yatağı ve dolap eklendi.',
-          'Araba sürme, blok inşa sistemi ve çevrimiçi oda desteği eklendi.',
+          'Koyduğun blokların üstüne çıkma ve basamak gibi tırmanma eklendi.',
         ],
       },
     ],
     systemRequirements: {
       minimum: {
-        os: 'Windows 10 / macOS 12 / Android 10',
-        browser: 'Chrome / Edge (WebGL aktif)',
+        os: 'Windows 10 / Pardus 21 / macOS 12 / Android 10',
         cpu: 'Çift çekirdekli 2.2 GHz',
         ram: '4 GB RAM',
-        gpu: 'Intel HD 5000 veya dengi WebGL GPU',
+        gpu: 'Intel HD 5000 veya dengi 3D GPU',
         storage: '150 MB boş alan',
+        input: 'Klavye + Fare (veya Dokunmatik)',
       },
       recommended: {
-        os: 'Windows 11 / macOS 14',
-        browser: 'Chrome veya Masaüstü Uygulaması (v1.7.0)',
+        os: 'Windows 11 / Pardus 23 / macOS 14',
         cpu: 'Dört çekirdekli 3.0 GHz+',
         ram: '8 GB RAM+',
-        gpu: 'Harici veya güçlü dahili WebGL 2 GPU',
+        gpu: 'Harici veya güçlü dahili 3D GPU',
         storage: '400 MB boş alan',
+        input: 'Klavye + Fare',
       },
     },
     coverAlt: 'Güneşli 3D adada gölet, köprü, evler, renkli bloklar, tavşan, kedi ve köpek illüstrasyonu',
@@ -400,72 +405,88 @@ export const LAUNCHER_GAMES: LauncherGameEntry[] = [
   {
     id: 'oyun-4',
     index: '04',
-    title: 'Yeni Oyun',
-    status: 'coming_soon',
-    statusLabel: 'Yakında Geliyor',
-    meta: 'Gizli Proje · Çok Yakında Açılacak',
+    title: 'Kilitli Oda',
+    status: 'ready',
+    statusLabel: '3D · 100 Odalı Korku Kaçışı',
+    meta: '100 Oda · 10 Bölüm · Online Co-op · Korku',
     summary:
-      'Oyun Merkezi evrenine 4. dev oyun geliyor! Çok yakında kilidi açılacak ve doğrudan bu başlatıcıdan tek tıkla yükleyip oynayabileceksin.',
+      '10 temalı bölümde toplam 100 odalık gerilim dolu 3D kaçış oyunu! Zincirleme sandık→kapı bulmacalarını çöz, şimşeklere ve sönen ışıklara dayan, 3 yanlışta korkutma figüründen kaç!',
     fullDescription: [
-      '4. oyun şu anda geliştirme aşamasında. Açıldığında bu sayfada tüm detayları, gerçek oyun içi ekran görüntülerini, yama notlarını ve oynama tuşunu bulabileceksin.',
-      'Kilidi açıldığında yeni güncelleme otomatik olarak başlatıcıda görünecek — o güne kadar takipte kal!',
+      'Kilitli Oda, NovaPlay kütüphanesindeki diğer oyunlardan tamamen farklı, karanlık ve gerilimli bir 3D korku kaçış oyunudur. Ahşap parkeler, taş duvarlar, ay ışığı, çakan şimşekler, sönüp açılan ışıklar ve uğuldayan korku müziğiyle her odada tansiyonu hissedeceksin.',
+      '10 farklı temalı bölümde toplam 100 odanın her birinde önce kilitli sandığı veya kasayı ipucuyla açıp kapı şifresinin gizli parçalarını ve anahtarı bulman gerekir. Hesabınla giriş yapıp tek başına ya da arkadaşlarınla çevrimiçi odada birlikte kaç!',
     ],
     highlights: [
-      'Tamamen yeni mekanikler ve sürpriz ödül sistemi hazırlanıyor',
-      'Oyun Merkezi v1.7+ başlatıcı üzerinden güncellenecek',
-      'Kilidi açıldığında burada doğrudan Yükle butonu aktif olacak',
+      '10 temalı bölüm × 10 oda = 100 prosedürel oda ve zorlaşan zincirleme bulmacalar',
+      'Korku müziği, kalp atışı, şimşek + gök gürültüsü, sönüp açılan ışıklar ve 3 hatalı denemede jumpscare!',
+      'Hesap girişli ana menü, çevrimiçi sunucu kurma/katılma ve oda içi canlı sohbet',
     ],
     controlsSummary: [
-      'Klavye, fare ve dokunmatik ekran desteği planlanıyor',
+      'Hareket: W / A / S / D veya Yön tuşları · Hızlı adım: Shift',
+      'Bakış: Sahneye tıkla (fare kilitli) veya sürükleyerek döndür',
+      'Etkileşim: E tuşu veya sol tık · Oda seçici & alt panel: H tuşu',
     ],
     scenes: [
       {
-        id: 'ny-1',
-        title: 'Gizli Sahne 1',
-        caption: 'Oyun açıldığında ekran görüntüsü eklenecek',
+        id: 'ko-1',
+        title: 'Bölüm 1 · Eski Kütüphane (Oda 1–10)',
+        caption: 'Maun masa, yağlı boya tablo, çelik kasa ve kilitli meşe kapı',
+        imageSrc: escapeCoverImg,
       },
       {
-        id: 'ny-2',
-        title: 'Gizli Sahne 2',
-        caption: 'Oyun açıldığında ekran görüntüsü eklenecek',
+        id: 'ko-2',
+        title: 'Bölüm 2 · Simyacı Laboratuvarı (Oda 11–20)',
+        caption: 'Parlayan şişeler, mekanik saat, demir sandık ve şifreli kapı',
+        imageSrc: escapeLabImg,
       },
       {
-        id: 'ny-3',
-        title: 'Gizli Sahne 3',
-        caption: 'Oyun açıldığında ekran görüntüsü eklenecek',
+        id: 'ko-3',
+        title: 'Bölüm 10 · Büyük Kasa Odası (Oda 91–100)',
+        caption: 'Dev çelik çark, kadife kaide ve 100. oda Altın Usta Anahtar',
+        imageSrc: escapeVaultImg,
       },
     ],
     patchNotes: [
       {
-        version: '1.7.0',
-        date: 'Hazırlık',
-        title: '4. Oyun Yuvası Açıldı',
+        version: '1.9.0',
+        date: 'Güncel Sürüm',
+        title: '100 Oda, Korku Atmosferi, Jumpscare & Online Co-op',
         items: [
-          'Başlatıcıda 04. Yeni Oyun sayfası turuncu kilit anahtarı temasıyla eklendi.',
-          'Yeni oyun bilgileri ve yama notları yayınlandığında burada listelenecek.',
+          'Oyun 10 farklı temalı bölümde toplam 100 odaya genişletildi.',
+          'Zincirleme sandık→kapı şifre sistemi, 3/4/5 haneli zorlaşan kodlar eklendi.',
+          'Korku müziği, kalp atışı, şimşek çakması, ışık sönüp açılması ve 3 yanlış denemede korkutma figürü eklendi.',
+          'Hesap girişli ana menü, çevrimiçi oda kurma/katılma ve canlı sohbet eklendi.',
+        ],
+      },
+      {
+        version: '1.8.0',
+        date: 'Önceki Sürüm',
+        title: 'Kilitli Oda: Kaçış 3D Yayınlandı!',
+        items: [
+          'Sıfırdan oluşturulan PBR 3D dokular ve çok parçalı mobilyalarla ilk sürüm eklendi.',
+          'Masaüstü kısayoluyla doğrudan başlatıcı olmadan açılma desteği eklendi.',
         ],
       },
     ],
     systemRequirements: {
       minimum: {
-        os: 'Windows 10 / macOS 12 / Android 10 (tahmini)',
-        browser: 'Güncel Chrome / Edge',
-        cpu: 'Çift çekirdekli 2.2 GHz (tahmini)',
-        ram: '4 GB RAM (tahmini)',
-        gpu: 'WebGL 2 desteği (tahmini)',
-        storage: 'Bilinmiyor',
+        os: 'Windows 10 / Pardus 21 / macOS 12',
+        cpu: 'Çift çekirdekli 2.4 GHz',
+        ram: '4 GB RAM',
+        gpu: 'WebGL 2 uyumlu 3D GPU',
+        storage: '180 MB boş alan',
+        input: 'Klavye + Fare',
       },
       recommended: {
-        os: 'Windows 11 / macOS 14 (tahmini)',
-        browser: 'Masaüstü Uygulaması (v1.7.0+)',
-        cpu: 'Dört çekirdekli 3.0 GHz+ (tahmini)',
-        ram: '8 GB RAM+ (tahmini)',
-        gpu: 'Donanım hızlandırmalı WebGL 2 GPU',
-        storage: 'Bilinmiyor',
+        os: 'Windows 11 / Pardus 23 / macOS 14',
+        cpu: 'Dört çekirdekli 3.0 GHz+',
+        ram: '8 GB RAM+',
+        gpu: 'Harici veya güçlü dahili 3D GPU',
+        storage: '350 MB boş alan',
+        input: 'Klavye + Fare',
       },
     },
-    coverAlt: 'Turuncu arka plan üzerinde kilit anahtarı simgesi olan yeni oyun kartı',
-    accentColor: '#f97316',
-    sizeLabel: '???',
+    coverAlt: 'Sıcak masa lambası ve ay ışığıyla aydınlatılmış kilitli 3D kütüphane kaçış odası',
+    accentColor: '#f59e0b',
+    sizeLabel: '68 MB',
   },
 ];

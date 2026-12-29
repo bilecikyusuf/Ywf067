@@ -232,7 +232,7 @@ export function SayiKralligiWorld3D({
     if (!container) return;
 
     const isSoftwareGl = detectSoftwareGl();
-    const fastMode = graphicsQuality === 'fast' || isSoftwareGl;
+    const fastMode = isSoftwareGl;
     setFastMaterialsMode(fastMode);
 
     let renderer: THREE.WebGLRenderer;
@@ -277,28 +277,28 @@ export function SayiKralligiWorld3D({
     _currentLook.set(heroPosRef.current.x, 1.2, heroPosRef.current.z);
     camera.lookAt(_currentLook);
 
-    // Bright cartoon 3-point lighting rig (looks vivid without expensive PBR env cubemap)
-    const hemi = new THREE.HemisphereLight('#e0f2fe', '#6b8c4a', fastMode ? 1.15 : 0.92);
+    // Enhanced PBR 3-point sunlight + cool sky fill + warm bounce rig
+    const hemi = new THREE.HemisphereLight('#dff3ff', '#5d8a42', fastMode ? 1.15 : 0.96);
     scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight('#fff5da', fastMode ? 1.35 : 1.65);
-    sun.position.set(16, 26, 18);
+    const sun = new THREE.DirectionalLight('#fff2d2', fastMode ? 1.45 : 2.05);
+    sun.position.set(18, 28, 20);
     sun.castShadow = !fastMode;
     if (sun.castShadow) {
       sun.shadow.mapSize.set(1024, 1024);
       sun.shadow.camera.near = 4;
-      sun.shadow.camera.far = 70;
-      sun.shadow.camera.left = -26;
-      sun.shadow.camera.right = 26;
-      sun.shadow.camera.top = 26;
-      sun.shadow.camera.bottom = -26;
+      sun.shadow.camera.far = 75;
+      sun.shadow.camera.left = -28;
+      sun.shadow.camera.right = 28;
+      sun.shadow.camera.top = 28;
+      sun.shadow.camera.bottom = -28;
       sun.shadow.bias = -0.0005;
       sun.shadow.normalBias = 0.025;
     }
     scene.add(sun);
 
-    const rim = new THREE.DirectionalLight('#c4e6ff', fastMode ? 0.38 : 0.55);
-    rim.position.set(-18, 12, -16);
+    const rim = new THREE.DirectionalLight('#a8dbff', fastMode ? 0.42 : 0.72);
+    rim.position.set(-18, 14, -18);
     scene.add(rim);
 
     // Dynamic world root group

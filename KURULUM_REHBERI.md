@@ -1,4 +1,4 @@
-# Sayı Arenası — Windows (.exe) ve Pardus (Linux) Kurulum Rehberi
+# NovaPlay Launcher — Windows (.exe), Pardus (Linux) ve Android (.apk) Kurulum Rehberi
 
 Bu proje iki farklı şekilde akıllı tahtada ve bilgisayarda çalıştırılabilir:
 
@@ -10,8 +10,8 @@ Hem **Pardus (ETAP)** hem de **Windows** akıllı tahtalarda hiçbir dosya indir
 
 1. Oyunun web linkini **Chrome / Chromium** tarayıcısında aç.
 2. Ayarlar menüsündeki **“Uygulamayı Kur”** butonuna bas (veya adres çubuğundaki yükleme simgesine tıkla).
-3. Masaüstüne **Sayı Arenası** kısayolu gelir ve **internetsiz** de açılır.
-4. Yeni ünite / güncelleme geldiğinde internete bağlıyken uygulamayı bir kez açman yeterlidir; otomatik güncellenir.
+3. Masaüstüne **NovaPlay Launcher** kısayolu gelir ve tek tıkla açılır.
+4. Yeni güncelleme geldiğinde uygulama otomatik güncellenir.
 
 ---
 
@@ -22,10 +22,11 @@ Projeye hazır **Electron** ve **GitHub Actions** kurulumu eklendi.
 ### A) En Kolay: GitHub Actions ile Bulutta Üretme (Kendi bilgisayarında program kurmana gerek yok)
 1. Projeyi kendi **GitHub** hesabına gönder (AI Studio’daki GitHub seçeneğiyle).
 2. GitHub’da **Actions** sekmesine gir.
-3. Soldan **“Masaustu Paketleri (Windows EXE ve Pardus)”** seç ve sağdaki **Run workflow** butonuna bas.
-4. Birkaç dakika sonra indirme kısmında hazır iki paket çıkar:
-   - **Sayi-Arenasi-Windows-EXE** → `.exe` (Windows kurulum + taşınabilir dosya)
-   - **Sayi-Arenasi-Pardus-Linux** → `.AppImage` ve `.deb` (Pardus ETAP akıllı tahta)
+3. Soldan **“NovaPlay Launcher — Masaustu ve Android Paketleri (EXE, Pardus, APK)”** seç ve sağdaki **Run workflow** butonuna bas.
+4. Birkaç dakika sonra indirme kısmında hazır paketler çıkar:
+   - **NovaPlay-Launcher-Windows-EXE** → `.exe` (Windows kurulum + taşınabilir dosya)
+   - **NovaPlay-Launcher-Pardus-Linux** → `.AppImage` ve `.deb` (Pardus ETAP akıllı tahta)
+   - **NovaPlay-Launcher-Android-APK** → `.apk` (Android telefon / tablet)
 
 ### B) Kendi Bilgisayarında Üretme (Terminal ile)
 Önce bir kez Electron paketlerini kur:
@@ -48,11 +49,11 @@ npm run dist:linux
 Üretilen dosyalar `release/` klasöründe oluşur.
 
 ### C) Pardus Akıllı Tahtada `.AppImage` Çalıştırma
-1. `Sayi-Arenasi-Pardus-...AppImage` dosyasını akıllı tahtaya kopyala.
+1. `NovaPlay-Launcher-Linux-...AppImage` dosyasını akıllı tahtaya kopyala.
 2. Sağ tık → **Özellikler → İzinler → “Program olarak çalıştır”** kutucuğunu işaretle (yönetici şifresi istemez!).
 3. Çift tıkla ve doğrudan tam ekran oyna.
 
-> `.deb` dosyasını kurmak istersen terminalde: `sudo dpkg -i Sayi-Arenasi-Pardus-*.deb`
+> `.deb` dosyasını kurmak istersen terminalde: `sudo dpkg -i NovaPlay-Launcher-Linux-*.deb`
 
 ---
 

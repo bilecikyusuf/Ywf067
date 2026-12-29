@@ -19,9 +19,13 @@ import {
   Image as ImageIcon,
   HardDrive,
   Info,
+  ExternalLink,
+  Users,
+  Server,
 } from 'lucide-react';
 import {
   GLOBAL_PATCH_NOTES,
+  LAUNCHER_BRAND,
   LAUNCHER_GAMES,
   LAUNCHER_VERSION,
   type GameSceneSlot,
@@ -36,14 +40,19 @@ import {
   PatchNotesModal,
   SystemRequirementsCard,
 } from './common/PatchNotesModal';
+import { SocialAndServersPanel } from './launcher/SocialAndServersPanel';
+import novaplayIcon from '../assets/images/novaplay_app_icon_1798569335146.jpg';
+import novaplayHubBanner from '../assets/images/novaplay_hub_banner_1798569337710.jpg';
 import heroImage from '../assets/images/math_arena_hero_1797873394015.jpg';
 import secondGameImage from '../assets/images/sayi_kralligi_cover_1797962091297.jpg';
 import thirdGameImage from '../assets/images/serbest_dunya_cover_1798115310455.jpg';
+import escapeCoverImg from '../assets/images/escape_room_cover_1798569336411.jpg';
 
 const COVER_MAP: Partial<Record<LauncherGameId, string>> = {
   'sayi-arenasi': heroImage,
   'oyun-2': secondGameImage,
   'oyun-3': thirdGameImage,
+  'oyun-4': escapeCoverImg,
 };
 
 const INSTALLED_STORAGE_KEY = 'sayi_arenasi_launcher_installed_v2';
@@ -74,6 +83,7 @@ interface GameLauncherProps {
   scoresCount: number;
   isFullscreen: boolean;
   onLaunchGame: (id: LauncherGameId) => void;
+  onJoinServer?: (gameId: LauncherGameId, roomCode: string) => void;
   onOpenSettings: () => void;
   onOpenScores: () => void;
   onOpenHelp: () => void;
@@ -86,12 +96,13 @@ export function GameLauncher({
   scoresCount,
   isFullscreen,
   onLaunchGame,
+  onJoinServer,
   onOpenSettings,
   onOpenScores,
   onOpenHelp,
   onToggleFullscreen,
 }: GameLauncherProps) {
-  const [selectedId, setSelectedId] = useState<'home' | LauncherGameId>('home');
+  const [selectedId, setSelectedId] = useState<'home' | 'friends' | 'servers' | LauncherGameId>('home');
   const [galleryFilter, setGalleryFilter] = useState<'all' | LauncherGameId>('all');
   const [failedImages, setFailedImages] = useState<Partial<Record<LauncherGameId, boolean>>>({});
   const [comingSoonOpen, setComingSoonOpen] = useState(false);
@@ -103,10 +114,24 @@ export function GameLauncher({
   const [installed, setInstalled] = useState<Record<string, boolean>>(() => loadInstalledSet());
   const [installingId, setInstallingId] = useState<LauncherGameId | null>(null);
   const [installPct, setInstallPct] = useState(0);
+  const [shortcutToast, setShortcutToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const installTimerRef = useRef<number | null>(null);
   const mainScrollRef = useRef<HTMLDivElement | null>(null);
 
+  const showToast = (msg: string) => {
+    setShortcutToast(msg);
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      setShortcutToast(null);
+      toastTimerRef.current = null;
+    }, 3600);
+  };
+
   const isHome = selectedId === 'home';
+  const isFriends = selectedId === 'friends';
+  const isServers = selectedId === 'servers';
+  const isSocialTab = isFriends || isServers;
   const selected: LauncherGameEntry =
     LAUNCHER_GAMES.find((g) => g.id === selectedId) ?? LAUNCHER_GAMES[0];
   const isSelectedInstalled = Boolean(installed[selected.id]);
@@ -124,14 +149,40 @@ export function GameLauncher({
   useEffect(() => {
     return () => {
       if (installTimerRef.current !== null) window.clearInterval(installTimerRef.current);
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
     };
   }, []);
 
-  const selectGame = (id: 'home' | LauncherGameId) => {
+  const selectGame = (id: 'home' | 'friends' | 'servers' | LauncherGameId) => {
     playTapSound(settings.soundEnabled);
     setSelectedId(id);
     if (mainScrollRef.current) {
       mainScrollRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const createDesktopShortcut = async (id: LauncherGameId, title: string, fromInstall = false) => {
+    if (!window.novaPlayAPI?.createGameShortcut) {
+      if (fromInstall) {
+        showToast(`${title} kuruldu. Masaüstü kısayolu kurulu ${LAUNCHER_BRAND} uygulamasında otomatik oluşturulur.`);
+      } else {
+        showToast(`Masaüstü kısayolu kurulu ${LAUNCHER_BRAND} uygulamasında otomatik oluşturulur.`);
+      }
+      return;
+    }
+    try {
+      const res = await window.novaPlayAPI.createGameShortcut(id, title);
+      if (res?.ok) {
+        showToast(
+          fromInstall
+            ? `${title} kuruldu ve doğrudan masaüstü kısayolu oluşturuldu!`
+            : `${title} için masaüstü kısayolu oluşturuldu!`
+        );
+      } else {
+        showToast(res?.error || 'Kısayol oluşturulamadı.');
+      }
+    } catch {
+      showToast('Kısayol oluşturulurken bir hata oluştu.');
     }
   };
 
@@ -156,6 +207,10 @@ export function GameLauncher({
         });
         setInstallingId(null);
         playLaunchSound(settings.soundEnabled);
+        const game = LAUNCHER_GAMES.find((g) => g.id === id);
+        if (game) {
+          void createDesktopShortcut(id, game.title, true);
+        }
       }
     }, 110);
   };
@@ -163,11 +218,15 @@ export function GameLauncher({
   const uninstallGame = (id: LauncherGameId) => {
     if (installingId === id) return;
     playTapSound(settings.soundEnabled);
+    const game = LAUNCHER_GAMES.find((g) => g.id === id);
     setInstalled((prev) => {
       const next = { ...prev, [id]: false };
       saveInstalledSet(next);
       return next;
     });
+    if (game && window.novaPlayAPI?.removeGameShortcut) {
+      void window.novaPlayAPI.removeGameShortcut(id, game.title);
+    }
   };
 
   const handlePrimaryAction = (game: LauncherGameEntry = selected) => {
@@ -191,18 +250,18 @@ export function GameLauncher({
       if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
         e.preventDefault();
         setSelectedId((prev) => {
-          if (prev === 'home') return LAUNCHER_GAMES[0].id;
+          if (prev === 'home' || prev === 'friends' || prev === 'servers') return LAUNCHER_GAMES[0].id;
           const idx = LAUNCHER_GAMES.findIndex((g) => g.id === prev);
           return LAUNCHER_GAMES[(idx + 1) % LAUNCHER_GAMES.length].id;
         });
       } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
         e.preventDefault();
         setSelectedId((prev) => {
-          if (prev === 'home') return LAUNCHER_GAMES[LAUNCHER_GAMES.length - 1].id;
+          if (prev === 'home' || prev === 'friends' || prev === 'servers') return LAUNCHER_GAMES[LAUNCHER_GAMES.length - 1].id;
           const idx = LAUNCHER_GAMES.findIndex((g) => g.id === prev);
           return LAUNCHER_GAMES[(idx - 1 + LAUNCHER_GAMES.length) % LAUNCHER_GAMES.length].id;
         });
-      } else if (e.key === 'Enter' && selectedId !== 'home') {
+      } else if (e.key === 'Enter' && selectedId !== 'home' && selectedId !== 'friends' && selectedId !== 'servers') {
         const target = LAUNCHER_GAMES.find((g) => g.id === selectedId);
         if (target) {
           e.preventDefault();
@@ -221,15 +280,19 @@ export function GameLauncher({
         <button
           type="button"
           onClick={() => selectGame('home')}
-          className={`w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 hover:brightness-110 flex items-center justify-center shadow-lg mb-2 text-white cursor-pointer transition-all border-2 ${
+          className={`w-11 h-11 rounded-2xl overflow-hidden bg-slate-900 hover:brightness-110 flex items-center justify-center shadow-lg mb-2 cursor-pointer transition-all border-2 ${
             isHome
-              ? 'border-white scale-105 shadow-[0_0_20px_rgba(56,189,248,0.4)]'
+              ? 'border-white scale-105 shadow-[0_0_20px_rgba(56,189,248,0.45)]'
               : 'border-white/20 opacity-90 hover:opacity-100'
           }`}
-          title={`Ana Bölge · Oyun Merkezi v${LAUNCHER_VERSION}`}
+          title={`Ana Bölge · ${LAUNCHER_BRAND} v${LAUNCHER_VERSION}`}
           aria-label="Ana Bölge"
         >
-          <Gamepad2 className="w-6 h-6 text-white" />
+          <img
+            src={novaplayIcon}
+            alt={LAUNCHER_BRAND}
+            className="w-full h-full object-cover"
+          />
         </button>
 
         <div className="w-8 h-px bg-white/10 mb-1" />
@@ -276,6 +339,30 @@ export function GameLauncher({
         <div className="mt-auto flex flex-col items-center gap-2 pt-3 border-t border-white/10 w-full">
           <button
             type="button"
+            onClick={() => selectGame('friends')}
+            title="Arkadaşlar & Çevrimiçi Oyuncular"
+            className={`w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer transition-colors ${
+              isFriends
+                ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-400/40'
+                : 'hover:bg-white/10 text-emerald-300 hover:text-white'
+            }`}
+          >
+            <Users className="w-5 h-5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => selectGame('servers')}
+            title="Açık Sunucular"
+            className={`w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer transition-colors ${
+              isServers
+                ? 'bg-sky-500/25 text-sky-300 border border-sky-400/40'
+                : 'hover:bg-white/10 text-sky-300 hover:text-white'
+            }`}
+          >
+            <Server className="w-5 h-5" />
+          </button>
+          <button
+            type="button"
             onClick={() => {
               playTapSound(settings.soundEnabled);
               setGlobalNotesOpen(true);
@@ -318,13 +405,25 @@ export function GameLauncher({
         <header className="h-16 px-4 sm:px-8 border-b border-white/10 bg-[#0b1020]/95 backdrop-blur-sm flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <span className="font-display text-lg sm:text-2xl font-extrabold tracking-tight text-white truncate">
-              {isHome ? 'Oyun Merkezi' : selected.title}
+              {isHome
+                ? LAUNCHER_BRAND
+                : isFriends
+                ? 'Arkadaşlar'
+                : isServers
+                ? 'Sunucular'
+                : selected.title}
             </span>
             <span className="font-mono text-xs font-extrabold px-2 py-0.5 rounded-md bg-white/10 border border-white/15 text-sky-300 tabular-nums shrink-0">
               v{LAUNCHER_VERSION}
             </span>
             <span className="hidden sm:inline text-xs font-semibold text-slate-400 truncate">
-              {isHome ? '· Ana Bölge' : '· Oyun Merkezi'}
+              {isHome
+                ? '· Ana Bölge'
+                : isFriends
+                ? '· Çevrimiçi Oyuncular'
+                : isServers
+                ? '· Açık Sunucu Listesi'
+                : `· ${LAUNCHER_BRAND}`}
             </span>
           </div>
 
@@ -370,7 +469,11 @@ export function GameLauncher({
                 : 'bg-white/5 border-white/10 text-slate-300'
             }`}
           >
-            <Gamepad2 className="w-3.5 h-3.5" />
+            <img
+              src={novaplayIcon}
+              alt={LAUNCHER_BRAND}
+              className="w-4 h-4 rounded-sm object-cover"
+            />
             <span>Ana Bölge</span>
           </button>
           {LAUNCHER_GAMES.map((game) => {
@@ -398,31 +501,74 @@ export function GameLauncher({
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={() => selectGame('friends')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap border cursor-pointer shrink-0 ${
+              isFriends
+                ? 'bg-emerald-600 border-emerald-300 text-white'
+                : 'bg-white/5 border-white/10 text-emerald-300'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span>Arkadaşlar</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => selectGame('servers')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap border cursor-pointer shrink-0 ${
+              isServers
+                ? 'bg-sky-600 border-sky-300 text-white'
+                : 'bg-white/5 border-white/10 text-sky-300'
+            }`}
+          >
+            <Server className="w-3.5 h-3.5" />
+            <span>Sunucular</span>
+          </button>
         </nav>
 
-        {/* Scrollable Content: Ana Bölge OR Selected Game Page */}
+        {/* Scrollable Content: Ana Bölge, Friends/Servers OR Selected Game Page */}
         <div
           ref={mainScrollRef}
           className="flex-1 overflow-y-auto px-4 sm:px-7 py-5 sm:py-7"
         >
           <main className="flex flex-col gap-6 sm:gap-8 max-w-6xl w-full mx-auto pb-8">
-            {isHome ? (
+            {isSocialTab ? (
+              <SocialAndServersPanel
+                mode={isFriends ? 'friends' : 'servers'}
+                onJoinServer={(gameId, roomCode) => {
+                  if (onJoinServer) {
+                    onJoinServer(gameId, roomCode);
+                  } else {
+                    onLaunchGame(gameId);
+                  }
+                }}
+              />
+            ) : isHome ? (
               <>
                 {/* Ana Bölge Welcome Banner */}
-                <section className="relative rounded-3xl overflow-hidden border border-white/15 bg-gradient-to-br from-[#121d3a] via-[#0e152b] to-[#0a0f1f] shadow-2xl p-6 sm:p-10">
-                  <div className="absolute -top-24 -right-24 w-72 h-72 rounded-full bg-sky-500/15 blur-3xl pointer-events-none" />
-                  <div className="absolute -bottom-24 -left-24 w-72 h-72 rounded-full bg-indigo-500/15 blur-3xl pointer-events-none" />
+                <section className="relative rounded-3xl overflow-hidden border border-white/15 bg-[#0e152b] shadow-2xl p-6 sm:p-10">
+                  <img
+                    src={novaplayHubBanner}
+                    alt={`${LAUNCHER_BRAND} arka planı`}
+                    className="absolute inset-0 w-full h-full object-cover object-center opacity-55"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-r from-[#070a15]/95 via-[#0b1124]/80 to-[#070a15]/55 pointer-events-none" />
                   <div className="relative z-10 flex flex-col sm:flex-row sm:items-end justify-between gap-6">
                     <div className="max-w-2xl">
                       <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-white/10 border border-white/15 text-xs font-extrabold text-sky-300 mb-3">
-                        <Gamepad2 className="w-3.5 h-3.5" />
+                        <img
+                          src={novaplayIcon}
+                          alt={LAUNCHER_BRAND}
+                          className="w-4 h-4 rounded-sm object-cover"
+                        />
                         <span>Ana Bölge · v{LAUNCHER_VERSION}</span>
                       </div>
                       <h1 className="font-display text-3xl sm:text-5xl font-extrabold tracking-tight text-white leading-tight">
-                        Oyun Merkezi
+                        {LAUNCHER_BRAND}
                       </h1>
-                      <p className="mt-2.5 text-sm sm:text-base text-slate-300 leading-relaxed">
-                        Tüm oyunlardan gerçek ekran görüntüleri, güncel yama notları ve hızlı başlatma tek yerde. Sol menüden istediğin oyunu seçip yükleyebilir veya oynayabilirsin.
+                      <p className="mt-2.5 text-sm sm:text-base text-slate-200 leading-relaxed">
+                        Tüm oyunlardan gerçek ekran görüntüleri, güncel yama notları ve doğrudan masaüstü kısayollarıyla hızlı başlatma tek yerde. Sol menüden istediğin oyunu seçip yükleyebilir veya oynayabilirsin.
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -712,15 +858,29 @@ export function GameLauncher({
                     </button>
 
                     {selected.status === 'ready' && isSelectedInstalled && (
-                      <button
-                        type="button"
-                        onClick={() => uninstallGame(selected.id)}
-                        title="Launcher'dan kaldır"
-                        className="inline-flex items-center gap-1.5 px-3.5 py-3 rounded-xl bg-white/10 hover:bg-rose-500/25 border border-white/15 text-xs font-bold text-slate-200 hover:text-rose-200 cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                        <span className="hidden sm:inline">Kaldır</span>
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playTapSound(settings.soundEnabled);
+                            void createDesktopShortcut(selected.id, selected.title, false);
+                          }}
+                          title="Başlatıcı olmadan doğrudan açan masaüstü kısayolu oluştur"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-3 rounded-xl bg-white/10 hover:bg-sky-500/25 border border-white/15 text-xs font-bold text-slate-100 hover:text-sky-200 cursor-pointer"
+                        >
+                          <ExternalLink className="w-4 h-4" />
+                          <span>Kısayol</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => uninstallGame(selected.id)}
+                          title={`${LAUNCHER_BRAND}'den kaldır`}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-3 rounded-xl bg-white/10 hover:bg-rose-500/25 border border-white/15 text-xs font-bold text-slate-200 hover:text-rose-200 cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                          <span className="hidden sm:inline">Kaldır</span>
+                        </button>
+                      </>
                     )}
 
                     <div className="text-xs text-slate-300/90 flex items-center gap-2">
@@ -998,6 +1158,17 @@ export function GameLauncher({
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Shortcut / Install Feedback Toast */}
+      {shortcutToast && (
+        <div
+          role="status"
+          className="fixed top-20 left-1/2 -translate-x-1/2 z-[60] max-w-md px-5 py-3 rounded-xl bg-[#0e172a] border border-sky-400/50 text-sm font-bold text-white shadow-2xl flex items-center gap-2.5"
+        >
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>{shortcutToast}</span>
         </div>
       )}
     </div>

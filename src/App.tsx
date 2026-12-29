@@ -82,11 +82,28 @@ import {
   type TournamentState,
 } from './components/TournamentModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { OnlineGate } from './components/common/OnlineGate';
 import { GameLauncher } from './components/GameLauncher';
 import { SayiKralligiGame } from './components/rpg/SayiKralligiGame';
 import { SerbestDunyaGame } from './components/serbest/SerbestDunyaGame';
-import type { LauncherGameId } from './types/launcher';
+import { EscapeRoomGame } from './components/escape/EscapeRoomGame';
+import { LAUNCHER_BRAND, type LauncherGameId } from './types/launcher';
 import heroImage from './assets/images/math_arena_hero_1797873394015.jpg';
+
+function getInitialLaunchParams(): { screen: GameScreen; isStandalone: boolean } {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const gameParam = params.get('game');
+    const isStandalone = params.get('standalone') === '1';
+    if (gameParam === 'sayi-arenasi') return { screen: 'GRADE_SELECT', isStandalone };
+    if (gameParam === 'oyun-2') return { screen: 'SAYI_KRALLIGI', isStandalone };
+    if (gameParam === 'oyun-3') return { screen: 'SERBEST_DUNYA', isStandalone };
+    if (gameParam === 'oyun-4') return { screen: 'ESCAPE_ROOM', isStandalone };
+  } catch {
+    // ignore URL parse errors
+  }
+  return { screen: 'LAUNCHER', isStandalone: false };
+}
 
 const ALL_MODES: GameMode[] = [
   'tug',
@@ -102,8 +119,10 @@ const ALL_MODES: GameMode[] = [
 ];
 
 export default function App() {
-  // Open in the custom Game Launcher first so the user can pick Sayı Arenası or Sayı Krallığı
-  const [screen, setScreen] = useState<GameScreen>('LAUNCHER');
+  const [launchInit] = useState(() => getInitialLaunchParams());
+  const isStandalone = launchInit.isStandalone;
+  // Open in NovaPlay launcher by default, or jump straight into a game when opened via its standalone desktop shortcut
+  const [screen, setScreen] = useState<GameScreen>(launchInit.screen);
   const [grade, setGrade] = useState<GradeLevel>(() => loadGrade());
   const [selectedStage, setSelectedStage] = useState<SchoolStage>(() => getStageForGrade(loadGrade()));
   const [selectedUnits, setSelectedUnits] = useState<string[]>([]);
@@ -130,6 +149,7 @@ export default function App() {
   const [showWrongReport, setShowWrongReport] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
+  const [pendingRoomCode, setPendingRoomCode] = useState<string | null>(null);
 
   const blueName = formatTeamName(settings.teamBlueName, 'Mavi Takım');
   const redName = formatTeamName(settings.teamRedName, 'Kırmızı Takım');
@@ -140,9 +160,18 @@ export default function App() {
     saveSettings(next);
   }, []);
 
+  const exitToLauncherOrClose = useCallback(() => {
+    if (isStandalone) {
+      window.close();
+      return;
+    }
+    setScreen('LAUNCHER');
+  }, [isStandalone]);
+
   const launchGame = useCallback(
     (id: LauncherGameId) => {
       playTapSound(settings.soundEnabled);
+      setPendingRoomCode(null);
       if (id === 'sayi-arenasi') {
         setSelectedStage(getStageForGrade(grade));
         setScreen('GRADE_SELECT');
@@ -150,9 +179,28 @@ export default function App() {
         setScreen('SAYI_KRALLIGI');
       } else if (id === 'oyun-3') {
         setScreen('SERBEST_DUNYA');
+      } else if (id === 'oyun-4') {
+        setScreen('ESCAPE_ROOM');
       }
     },
     [grade, settings.soundEnabled]
+  );
+
+  const handleJoinServer = useCallback(
+    (id: LauncherGameId, roomCode: string) => {
+      playTapSound(settings.soundEnabled);
+      setPendingRoomCode(roomCode);
+      if (id === 'oyun-2') {
+        setScreen('SAYI_KRALLIGI');
+      } else if (id === 'oyun-3') {
+        setScreen('SERBEST_DUNYA');
+      } else if (id === 'oyun-4') {
+        setScreen('ESCAPE_ROOM');
+      } else {
+        setScreen('GRADE_SELECT');
+      }
+    },
+    [settings.soundEnabled]
   );
 
   const chooseGrade = (nextGrade: GradeLevel) => {
@@ -300,6 +348,7 @@ export default function App() {
   };
 
   return (
+    <OnlineGate>
     <div
       className={`math-board-bg min-h-screen flex flex-col text-slate-900 ${
         settings.boardLargeText ? 'board-large-text' : ''
@@ -312,6 +361,7 @@ export default function App() {
           scoresCount={scores.length}
           isFullscreen={isFullscreen}
           onLaunchGame={launchGame}
+          onJoinServer={handleJoinServer}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenScores={() => setScoresOpen(true)}
           onOpenHelp={() => setHelpOpen(true)}
@@ -321,12 +371,20 @@ export default function App() {
         <SayiKralligiGame
           settings={settings}
           onUpdateSettings={updateSettings}
-          onBackToLauncher={() => setScreen('LAUNCHER')}
+          onBackToLauncher={exitToLauncherOrClose}
         />
       ) : screen === 'SERBEST_DUNYA' ? (
         <SerbestDunyaGame
           settings={settings}
-          onBackToLauncher={() => setScreen('LAUNCHER')}
+          onBackToLauncher={exitToLauncherOrClose}
+        />
+      ) : screen === 'ESCAPE_ROOM' ? (
+        <EscapeRoomGame
+          settings={settings}
+          isStandalone={isStandalone}
+          initialRoomCode={pendingRoomCode}
+          onConsumeRoomCode={() => setPendingRoomCode(null)}
+          onBackToLauncher={exitToLauncherOrClose}
         />
       ) : (
         <>
@@ -336,20 +394,22 @@ export default function App() {
               <div className="max-w-7xl mx-auto px-5 sm:px-8 h-18 flex items-center justify-between gap-8">
                 <button
                   type="button"
-                  onClick={() => setScreen('LAUNCHER')}
+                  onClick={exitToLauncherOrClose}
                   className="font-display text-2xl font-extrabold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   Sayı Arenası
                 </button>
 
                 <nav className="hidden md:flex items-center gap-7 text-sm font-semibold text-slate-600">
-                  <button
-                    type="button"
-                    onClick={() => setScreen('LAUNCHER')}
-                    className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    Oyun Merkezi
-                  </button>
+                  {!isStandalone && (
+                    <button
+                      type="button"
+                      onClick={() => setScreen('LAUNCHER')}
+                      className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      {LAUNCHER_BRAND}
+                    </button>
+                  )}
                   {screen === 'TITLE_MENU' && (
                     <button
                       type="button"
@@ -573,13 +633,15 @@ export default function App() {
                 </span>
                 <span className="text-blue-700 underline underline-offset-4">Ayarlar</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setScreen('LAUNCHER')}
-                className="font-semibold hover:text-slate-900 cursor-pointer md:hidden"
-              >
-                Oyun Merkezi
-              </button>
+              {!isStandalone && (
+                <button
+                  type="button"
+                  onClick={() => setScreen('LAUNCHER')}
+                  className="font-semibold hover:text-slate-900 cursor-pointer md:hidden"
+                >
+                  {LAUNCHER_BRAND}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setHelpOpen(true)}
@@ -779,9 +841,11 @@ export default function App() {
                 </div>
 
                 <div className="flex flex-wrap md:hidden items-center gap-5 text-sm font-semibold text-slate-600 pt-1">
-                  <button type="button" onClick={() => setScreen('LAUNCHER')} className="cursor-pointer hover:text-slate-900">
-                    Oyun Merkezi
-                  </button>
+                  {!isStandalone && (
+                    <button type="button" onClick={() => setScreen('LAUNCHER')} className="cursor-pointer hover:text-slate-900">
+                      {LAUNCHER_BRAND}
+                    </button>
+                  )}
                   <button type="button" onClick={() => setScreen('GRADE_SELECT')} className="cursor-pointer hover:text-slate-900">
                     Sınıf Değiştir
                   </button>
@@ -1187,5 +1251,6 @@ export default function App() {
       />
       <OfflineIndicator />
     </div>
+    </OnlineGate>
   );
 }

@@ -1,0 +1,2006 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  FileText,
+  Grid,
+  KeyRound,
+  Lightbulb,
+  Lock,
+  LogOut,
+  Play,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  ShieldAlert,
+  Trophy,
+  User as UserIcon,
+  Users,
+  Volume2,
+  VolumeX,
+  X,
+  Zap,
+} from 'lucide-react';
+import type { GameSettings } from '../../types/game';
+import { apiFetch } from '../../lib/appAuth';
+import { useOnlineRoom } from '../../hooks/useOnlineRoom';
+import { RoomChatPanel } from '../online/RoomChatPanel';
+import { PatchNotesModal } from '../common/PatchNotesModal';
+import { createEscapeTextures } from './escapeTextures';
+import {
+  buildArchedWindow,
+  buildArmchair,
+  buildBankerLamp,
+  buildBookshelf,
+  buildBrassKey,
+  buildCandelabra,
+  buildFloorRug,
+  buildGrandfatherClock,
+  buildHangingLantern,
+  buildIronChest,
+  buildKeypadPanel,
+  buildLockedExitDoor,
+  buildOakDesk,
+  buildOilPainting,
+  buildOperatingTable,
+  buildPotionBench,
+  buildScaryFigure,
+  buildVaultDoor,
+  buildVelvetPedestal,
+  buildWallMirror,
+  buildWallSafe,
+} from './escapeModels';
+import {
+  playChestOpen,
+  playEscapeVictory,
+  playInteractClick,
+  playJumpscareSting,
+  playKeyPickup,
+  playKeypadBeep,
+  playLightFlicker,
+  playLockError,
+  playThunderCrack,
+  playUnlockDoor,
+  startEscapeAmbience,
+  stopEscapeAmbience,
+} from './escapeAudio';
+import {
+  ESCAPE_CHAPTERS,
+  ESCAPE_ROOMS,
+  TOTAL_ESCAPE_ROOMS,
+  getEscapeRoom,
+} from './escapeRooms';
+
+interface EscapeRoomGameProps {
+  settings: GameSettings;
+  isStandalone?: boolean;
+  initialRoomCode?: string | null;
+  onConsumeRoomCode?: () => void;
+  onBackToLauncher: () => void;
+}
+
+interface InteractableDef {
+  id: string;
+  label: string;
+  action: 'clue' | 'container' | 'doorKeypad' | 'key' | 'door' | 'vault';
+  title?: string;
+  body?: string;
+  mesh: THREE.Object3D;
+}
+
+interface OpenEscapeServer {
+  code: string;
+  name: string;
+  gameType: string;
+  hostName: string;
+  playerCount: number;
+  maxPlayers: number;
+}
+
+const PROGRESS_KEY = 'novaplay_escape_room_progress_v2';
+const ROOM_HALF_W = 5.4;
+const ROOM_HALF_D = 5.4;
+const EYE_HEIGHT = 1.68;
+
+function loadProgress(): { highestRoom: number; lastRoom: number } {
+  try {
+    const raw = window.localStorage.getItem(PROGRESS_KEY);
+    if (raw) {
+      const p = JSON.parse(raw) as { highestRoom?: number; lastRoom?: number };
+      return {
+        highestRoom: Math.max(1, Math.min(TOTAL_ESCAPE_ROOMS, Number(p.highestRoom) || 1)),
+        lastRoom: Math.max(1, Math.min(TOTAL_ESCAPE_ROOMS, Number(p.lastRoom) || 1)),
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { highestRoom: 1, lastRoom: 1 };
+}
+
+function saveProgress(highestRoom: number, lastRoom: number): void {
+  try {
+    window.localStorage.setItem(PROGRESS_KEY, JSON.stringify({ highestRoom, lastRoom }));
+  } catch {
+    // ignore
+  }
+}
+
+function formatTime(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+export function EscapeRoomGame({
+  settings,
+  isStandalone = false,
+  initialRoomCode = null,
+  onConsumeRoomCode,
+  onBackToLauncher,
+}: EscapeRoomGameProps) {
+  const initialProg = useRef(loadProgress());
+  const mountRef = useRef<HTMLDivElement | null>(null);
+
+  // Account Main Menu vs Playing
+  const [phase, setPhase] = useState<'menu' | 'play'>('menu');
+  const [authTab, setAuthTab] = useState<'login' | 'register' | 'guest'>('login');
+  const [authId, setAuthId] = useState('');
+  const [authPass, setAuthPass] = useState('');
+  const [guestName, setGuestName] = useState('');
+  const [serverNameDraft, setServerNameDraft] = useState('');
+  const [joinCodeDraft, setJoinCodeDraft] = useState(initialRoomCode ?? '');
+  const [openServers, setOpenServers] = useState<OpenEscapeServer[]>([]);
+
+  // Game & 100-Room Progression State
+  const [roomId, setRoomId] = useState<number>(initialProg.current.lastRoom);
+  const [highestRoom, setHighestRoom] = useState<number>(initialProg.current.highestRoom);
+  const [soundOn, setSoundOn] = useState(settings.soundEnabled);
+  const [dockOpen, setDockOpen] = useState(true);
+  const [roomMapOpen, setRoomMapOpen] = useState(false);
+  const [mapChapterId, setMapChapterId] = useState<number>(
+    Math.ceil(initialProg.current.lastRoom / 10)
+  );
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [hintsUsed, setHintsUsed] = useState(0);
+  const [hintIdx, setHintIdx] = useState(-1);
+  const [inventory, setInventory] = useState<string[]>([]);
+  const [hoverLabel, setHoverLabel] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [clueModal, setClueModal] = useState<{ title: string; body: string } | null>(null);
+
+  // Dual Keypad: 'container' (chest/safe) or 'door' (exit keypad)
+  const [keypadMode, setKeypadMode] = useState<'container' | 'door' | null>(null);
+  const [keypadInput, setKeypadInput] = useState('');
+  const [keypadError, setKeypadError] = useState(false);
+  const [containerUnlocked, setContainerUnlocked] = useState(false);
+  const [doorCodeUnlocked, setDoorCodeUnlocked] = useState(false);
+  const [hasKey, setHasKey] = useState(false);
+  const [escaped, setEscaped] = useState(false);
+  const [wrongStrikes, setWrongStrikes] = useState(0);
+  const [jumpscareActive, setJumpscareActive] = useState(false);
+  const [lightningFlash, setLightningFlash] = useState(false);
+  const [patchNotesOpen, setPatchNotesOpen] = useState(false);
+  const [pointerLocked, setPointerLocked] = useState(false);
+  const [webglError, setWebglError] = useState(false);
+
+  const room = getEscapeRoom(roomId);
+  const activeCode = keypadMode === 'container' ? room.containerCode : room.doorCode;
+
+  // Online Co-op Hook
+  const online = useOnlineRoom('escape_room', {
+    displayName: guestName || 'Kaçışçı',
+    gender: 'boy',
+    hairStyle: 'short',
+    hairColor: '#3b2416',
+    outfitColor: '#d97706',
+    worldId: roomId,
+  });
+
+  // Fetch open Kilitli Oda servers while on Account Main Menu
+  const fetchOpenServers = useCallback(async () => {
+    try {
+      const res = await apiFetch<{ servers?: OpenEscapeServer[] }>('/api/rooms?gameType=escape_room');
+      if (res.ok && Array.isArray(res.data.servers)) {
+        setOpenServers(res.data.servers);
+      }
+    } catch {
+      // ignore transient error
+    }
+  }, []);
+
+  useEffect(() => {
+    if (phase !== 'menu') return;
+    void fetchOpenServers();
+    const t = window.setInterval(() => void fetchOpenServers(), 4500);
+    return () => window.clearInterval(t);
+  }, [fetchOpenServers, phase]);
+
+  // Presence heartbeat
+  useEffect(() => {
+    if (!online.user) return;
+    const beat = () => {
+      void apiFetch('/api/presence/heartbeat', {
+        method: 'POST',
+        body: JSON.stringify({
+          gameLabel: phase === 'menu' ? 'Kilitli Oda Menü' : `Kilitli Oda · Oda ${roomId}`,
+          roomCode: online.roomCode,
+        }),
+      }).catch(() => {});
+    };
+    beat();
+    const t = window.setInterval(beat, 15000);
+    return () => window.clearInterval(t);
+  }, [online.roomCode, online.user, phase, roomId]);
+
+  // Auto-join server if launched from NovaPlay launcher Server Browser
+  useEffect(() => {
+    if (!initialRoomCode || !online.authReady) return;
+    setJoinCodeDraft(initialRoomCode);
+    if (online.user && !online.roomCode) {
+      void online.joinRoom(initialRoomCode).then((ok) => {
+        if (ok) {
+          onConsumeRoomCode?.();
+          setPhase('play');
+        }
+      });
+    }
+  }, [initialRoomCode, onConsumeRoomCode, online]);
+
+  // Refs synced into Three.js animation loop
+  const soundRef = useRef(soundOn);
+  const sensRef = useRef(settings.mouseSensitivity ?? 1.0);
+  const modalOpenRef = useRef(false);
+  const containerUnlockedRef = useRef(containerUnlocked);
+  const doorCodeUnlockedRef = useRef(doorCodeUnlocked);
+  const hasKeyRef = useRef(hasKey);
+  const escapedRef = useRef(escaped);
+  const scareActiveRef = useRef(jumpscareActive);
+  const triggerScareRef = useRef<(() => void) | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    soundRef.current = soundOn;
+    startEscapeAmbience(phase === 'play' && soundOn && !escaped);
+    return () => {
+      if (!soundOn || phase !== 'play') stopEscapeAmbience();
+    };
+  }, [soundOn, escaped, phase]);
+
+  useEffect(() => () => stopEscapeAmbience(), []);
+
+  useEffect(() => {
+    sensRef.current = settings.mouseSensitivity ?? 1.0;
+  }, [settings.mouseSensitivity]);
+
+  useEffect(() => {
+    modalOpenRef.current = Boolean(
+      phase === 'menu' || clueModal || keypadMode || escaped || patchNotesOpen || roomMapOpen
+    );
+    if (modalOpenRef.current && document.pointerLockElement) {
+      document.exitPointerLock?.();
+    }
+  }, [phase, clueModal, keypadMode, escaped, patchNotesOpen, roomMapOpen]);
+
+  useEffect(() => {
+    containerUnlockedRef.current = containerUnlocked;
+  }, [containerUnlocked]);
+
+  useEffect(() => {
+    doorCodeUnlockedRef.current = doorCodeUnlocked;
+  }, [doorCodeUnlocked]);
+
+  useEffect(() => {
+    hasKeyRef.current = hasKey;
+  }, [hasKey]);
+
+  useEffect(() => {
+    escapedRef.current = escaped;
+  }, [escaped]);
+
+  useEffect(() => {
+    scareActiveRef.current = jumpscareActive;
+  }, [jumpscareActive]);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 3600);
+  }, []);
+
+  // Timer tick while playing
+  useEffect(() => {
+    if (phase !== 'play' || escaped) return;
+    const t = window.setInterval(() => setElapsedSec((s) => s + 1), 1000);
+    return () => window.clearInterval(t);
+  }, [escaped, phase]);
+
+  // Reset room state cleanly when switching rooms
+  const switchRoom = useCallback(
+    (nextId: number, syncRemote = true) => {
+      const target = getEscapeRoom(nextId);
+      setRoomId(target.id);
+      setMapChapterId(target.chapter.id);
+      setElapsedSec(0);
+      setHintsUsed(0);
+      setHintIdx(-1);
+      setInventory([]);
+      setClueModal(null);
+      setKeypadMode(null);
+      setKeypadInput('');
+      setKeypadError(false);
+      setContainerUnlocked(false);
+      setDoorCodeUnlocked(false);
+      setHasKey(false);
+      setEscaped(false);
+      setWrongStrikes(0);
+      setHoverLabel(null);
+      setRoomMapOpen(false);
+      const nextHighest = Math.max(highestRoom, target.id);
+      setHighestRoom(nextHighest);
+      saveProgress(nextHighest, target.id);
+      if (syncRemote && online.roomCode) {
+        void online.syncEscapeState({ roomIdx: target.idx, reset: true });
+      }
+      showToast(`Oda ${target.id}/${TOTAL_ESCAPE_ROOMS}: ${target.name}`);
+    },
+    [highestRoom, online, showToast]
+  );
+
+  // Sync incoming online co-op state from teammates
+  useEffect(() => {
+    if (!online.roomCode || !online.escapeState || phase !== 'play') return;
+    const es = online.escapeState;
+    if (typeof es.roomIdx === 'number' && es.roomIdx + 1 !== roomId && es.roomIdx >= 0 && es.roomIdx < TOTAL_ESCAPE_ROOMS) {
+      switchRoom(es.roomIdx + 1, false);
+      return;
+    }
+    if (Array.isArray(es.solvedIds)) {
+      if (es.solvedIds.includes('container') && !containerUnlocked) setContainerUnlocked(true);
+      if (es.solvedIds.includes('doorCode') && !doorCodeUnlocked) setDoorCodeUnlocked(true);
+      if (es.solvedIds.includes('key') && !hasKey) setHasKey(true);
+    }
+    if (typeof es.strikes === 'number' && es.strikes > wrongStrikes && es.strikes < 3) {
+      setWrongStrikes(es.strikes);
+    }
+    if (Array.isArray(es.inventory) && es.inventory.length > inventory.length) {
+      setInventory(es.inventory);
+    }
+  }, [
+    containerUnlocked,
+    doorCodeUnlocked,
+    hasKey,
+    inventory.length,
+    online.escapeState,
+    online.roomCode,
+    phase,
+    roomId,
+    switchRoom,
+    wrongStrikes,
+  ]);
+
+  const fireJumpscare = useCallback(() => {
+    setKeypadMode(null);
+    setClueModal(null);
+    setWrongStrikes(0);
+    setJumpscareActive(true);
+    playJumpscareSting(soundRef.current);
+    triggerScareRef.current?.();
+    if (online.roomCode) {
+      void online.syncEscapeState({ strikes: 0 });
+    }
+    window.setTimeout(() => {
+      setJumpscareActive(false);
+      showToast('3 yanlış! Karanlıktan biri seni yakaladı... Dikkatli ol!');
+    }, 1650);
+  }, [online, showToast]);
+
+  // Keypad submit handler (chained Container -> Door!)
+  const handleKeypadSubmit = () => {
+    if (!keypadMode) return;
+    if (keypadInput === activeCode) {
+      setKeypadError(false);
+      setKeypadInput('');
+      setWrongStrikes(0);
+
+      if (keypadMode === 'container') {
+        playChestOpen(soundRef.current);
+        setKeypadMode(null);
+        setContainerUnlocked(true);
+        const tag = `${room.containerKind === 'safe' ? 'Kasa' : 'Sandık'}: ${room.containerCode}`;
+        const nextInv = inventory.includes(tag) ? inventory : [...inventory, tag];
+        setInventory(nextInv);
+        setClueModal({
+          title: room.containerRevealTitle,
+          body: room.containerRevealBody,
+        });
+        if (online.roomCode) {
+          void online.syncEscapeState({
+            solvedIds: ['container'],
+            inventory: nextInv,
+            strikes: 0,
+          });
+        }
+      } else {
+        playUnlockDoor(soundRef.current);
+        setKeypadMode(null);
+        setDoorCodeUnlocked(true);
+        const tag = `Kapı Kodu: ${room.doorCode}`;
+        const nextInv = inventory.includes(tag) ? inventory : [...inventory, tag];
+        setInventory(nextInv);
+        showToast(
+          hasKey
+            ? 'Kapı şifresi çözüldü ve anahtarın var! Çıkış kapısına git!'
+            : `Kapı kilidi çözüldü! ${room.keyLabel} eşyasını da almayı unutma!`
+        );
+        if (online.roomCode) {
+          void online.syncEscapeState({
+            solvedIds: ['doorCode'],
+            inventory: nextInv,
+            strikes: 0,
+          });
+        }
+      }
+      return;
+    }
+
+    // Wrong code attempt -> increment 3-strike jumpscare counter!
+    const nextStrikes = wrongStrikes + 1;
+    playLockError(soundRef.current);
+    setKeypadError(true);
+    setKeypadInput('');
+    window.setTimeout(() => setKeypadError(false), 650);
+
+    if (nextStrikes >= 3) {
+      fireJumpscare();
+    } else {
+      setWrongStrikes(nextStrikes);
+      showToast(`Hatalı şifre! Dikkat (${nextStrikes}/3) — 3'te yakalanırsın!`);
+      if (online.roomCode) {
+        void online.syncEscapeState({ strikes: nextStrikes });
+      }
+    }
+  };
+
+  // Account Main Menu handlers
+  const handleAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (authTab === 'guest') {
+      await online.loginAsGuest(guestName);
+    } else if (authTab === 'login') {
+      await online.loginWithPassword(authId, authPass);
+    } else {
+      await online.registerWithPassword(authId, authPass);
+    }
+    setAuthPass('');
+  };
+
+  const handleStartSolo = () => {
+    playInteractClick(soundOn);
+    setPhase('play');
+    showToast(`Oda ${room.id}/${TOTAL_ESCAPE_ROOMS}: ${room.name}`);
+  };
+
+  const handleCreateOnline = async () => {
+    const code = await online.createRoom(serverNameDraft.trim() || `${room.chapter.name} Sunucusu`);
+    if (code) {
+      setPhase('play');
+      showToast(`Online oda kuruldu! Kod: ${code}`);
+    }
+  };
+
+  const handleJoinOnline = async (codeOverride?: string) => {
+    const ok = await online.joinRoom(codeOverride ?? joinCodeDraft);
+    if (ok) {
+      onConsumeRoomCode?.();
+      setPhase('play');
+      showToast(`Odaya katılındı: ${(codeOverride ?? joinCodeDraft).toUpperCase()}`);
+    }
+  };
+
+  // Build fresh Three.js PBR horror room whenever roomId or phase changes
+  useEffect(() => {
+    if (phase !== 'play') return;
+    const mount = mountRef.current;
+    if (!mount) return;
+
+    const isSoftwareGl = (() => {
+      const gl = document.createElement('canvas').getContext('webgl2');
+      if (!gl) return true;
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+      const gpu = String(gl.getParameter(param));
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+    })();
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: !isSoftwareGl,
+        powerPreference: 'high-performance',
+      });
+    } catch {
+      setWebglError(true);
+      return;
+    }
+
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.setSize(mount.clientWidth || window.innerWidth, mount.clientHeight || window.innerHeight);
+    mount.innerHTML = '';
+    mount.appendChild(renderer.domElement);
+
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      setWebglError(true);
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(room.chapter.fogColor);
+    scene.fog = new THREE.FogExp2(room.chapter.fogColor, 0.062);
+
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = envTex;
+    pmrem.dispose();
+
+    const camera = new THREE.PerspectiveCamera(
+      70,
+      (mount.clientWidth || window.innerWidth) / (mount.clientHeight || window.innerHeight),
+      0.1,
+      42
+    );
+    camera.rotation.order = 'YXZ';
+    camera.position.set(0, EYE_HEIGHT, 3.6);
+
+    const maxAniso = renderer.capabilities.getMaxAnisotropy();
+    const tex = createEscapeTextures(maxAniso);
+
+    // Atmospheric Horror Lighting Rig
+    const hemi = new THREE.HemisphereLight(room.chapter.hemiSky, room.chapter.hemiGround, 0.52);
+    scene.add(hemi);
+
+    const keyLight = new THREE.DirectionalLight(0xffdcb0, 1.15);
+    keyLight.position.set(3.2, 5.2, 2.8);
+    keyLight.castShadow = !isSoftwareGl;
+    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.camera.left = -7;
+    keyLight.shadow.camera.right = 7;
+    keyLight.shadow.camera.top = 7;
+    keyLight.shadow.camera.bottom = -7;
+    keyLight.shadow.bias = -0.0005;
+    keyLight.shadow.normalBias = 0.02;
+    scene.add(keyLight);
+
+    const baseLanternIntensity = 2.4;
+    const lanternLight = new THREE.PointLight(room.chapter.lanternColor, baseLanternIntensity, 14, 1.6);
+    lanternLight.position.set(0, 3.3, 0);
+    scene.add(lanternLight);
+
+    const coolRim = new THREE.PointLight(room.chapter.rimColor, 1.15, 11, 1.8);
+    coolRim.position.set(-4.2, 2.4, -1.5);
+    scene.add(coolRim);
+
+    // Dramatic lightning flash light
+    const lightningLight = new THREE.DirectionalLight(0xdcebff, 0);
+    lightningLight.position.set(-4.5, 4.5, 2.5);
+    scene.add(lightningLight);
+
+    // Red emergency jumpscare light
+    const scareLight = new THREE.PointLight(0xff1122, 0, 8, 1.2);
+    scene.add(scareLight);
+
+    // Room Shell (Floor, Ceiling, 4 textured walls)
+    const floorMat = new THREE.MeshStandardMaterial({
+      map: room.chapter.floorKind === 'marble' ? tex.marbleChecker : tex.woodFloor,
+      roughness: room.chapter.floorKind === 'marble' ? 0.32 : 0.74,
+      metalness: room.chapter.floorKind === 'marble' ? 0.14 : 0.04,
+    });
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(ROOM_HALF_W * 2, ROOM_HALF_D * 2),
+      floorMat
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    const wallMat = new THREE.MeshStandardMaterial({
+      map: room.chapter.wallKind === 'plaster' ? tex.darkPlaster : tex.stoneWall,
+      roughness: 0.88,
+      metalness: 0.04,
+    });
+    const wallH = 4.15;
+    const makeWall = (x: number, z: number, ry: number) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_HALF_W * 2, wallH), wallMat);
+      m.position.set(x, wallH / 2, z);
+      m.rotation.y = ry;
+      m.receiveShadow = true;
+      scene.add(m);
+    };
+    makeWall(0, -ROOM_HALF_D, 0);
+    makeWall(0, ROOM_HALF_D, Math.PI);
+    makeWall(-ROOM_HALF_W, 0, Math.PI / 2);
+    makeWall(ROOM_HALF_W, 0, -Math.PI / 2);
+
+    const ceil = new THREE.Mesh(
+      new THREE.PlaneGeometry(ROOM_HALF_W * 2, ROOM_HALF_D * 2),
+      new THREE.MeshStandardMaterial({ color: 0x101218, roughness: 0.96, metalness: 0 })
+    );
+    ceil.rotation.x = Math.PI / 2;
+    ceil.position.y = wallH;
+    scene.add(ceil);
+
+    const lantern = buildHangingLantern(room.chapter.lanternColor);
+    lantern.position.set(0, 3.65, 0);
+    scene.add(lantern);
+
+    // Baseboard trim
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x19100a, roughness: 0.72, metalness: 0.05 });
+    for (const [x, z, w, d] of [
+      [0, -ROOM_HALF_D + 0.04, ROOM_HALF_W * 2, 0.08],
+      [0, ROOM_HALF_D - 0.04, ROOM_HALF_W * 2, 0.08],
+      [-ROOM_HALF_W + 0.04, 0, 0.08, ROOM_HALF_D * 2],
+      [ROOM_HALF_W - 0.04, 0, 0.08, ROOM_HALF_D * 2],
+    ]) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.18, d), trimMat);
+      m.position.set(x, 0.09, z);
+      scene.add(m);
+    }
+
+    // Scary Jumpscare Figure (hidden until 3 wrong attempts!)
+    const scaryFigure = buildScaryFigure();
+    scaryFigure.visible = false;
+    scene.add(scaryFigure);
+    let scareTimer = 0;
+
+    triggerScareRef.current = () => {
+      scareTimer = 1.65;
+      scaryFigure.visible = true;
+    };
+
+    const interactables: InteractableDef[] = [];
+    let animPendulum: THREE.Group | null = null;
+    let animDoorLeaf: THREE.Group | null = null;
+    let animSafePivot: THREE.Group | null = null;
+    let animChestLid: THREE.Group | null = null;
+    let animVaultWheel: THREE.Group | null = null;
+    let keyMesh: THREE.Group | null = null;
+
+    // Common rug & window & candelabra for moody gothic silhouette
+    const rug = buildFloorRug(tex);
+    rug.position.set(0, 0.015, 0.45);
+    scene.add(rug);
+
+    const win = buildArchedWindow(tex);
+    const winSide = room.layoutVariant % 2 === 0 ? -1 : 1;
+    win.position.set(winSide * (ROOM_HALF_W - 0.08), 2.2, 2.0);
+    win.rotation.y = winSide < 0 ? Math.PI / 2 : -Math.PI / 2;
+    scene.add(win);
+
+    // 1. Exit Door (or Vault Door every 10th room!)
+    if (room.isVault) {
+      const vault = buildVaultDoor();
+      vault.group.position.set(0, 0, -ROOM_HALF_D + 0.18);
+      scene.add(vault.group);
+      animVaultWheel = vault.wheel;
+      interactables.push({
+        id: 'door',
+        label: `Dev Çelik Kasa Kapısı (${room.doorCode.length} Hane)`,
+        action: 'vault',
+        mesh: vault.group,
+      });
+    } else {
+      const exitDoor = buildLockedExitDoor(tex, room.chapter.accentInt);
+      exitDoor.group.position.set(0, 0, -ROOM_HALF_D + 0.1);
+      scene.add(exitDoor.group);
+      animDoorLeaf = exitDoor.doorLeaf;
+      interactables.push({
+        id: 'door',
+        label: `Kilitli Çıkış Kapısı`,
+        action: 'door',
+        mesh: exitDoor.group,
+      });
+    }
+
+    // 2. Exit Door Keypad Panel
+    const doorPad = buildKeypadPanel(tex);
+    doorPad.position.set(1.55, 1.55, -ROOM_HALF_D + 0.12);
+    scene.add(doorPad);
+    interactables.push({
+      id: 'doorKeypad',
+      label: `Kapı Şifre Paneli (${room.doorCode.length} Haneli)`,
+      action: 'doorKeypad',
+      mesh: doorPad,
+    });
+
+    // 3. Locked Container (Chest OR Wall Safe) -> unlocks key + part of door code!
+    const flipX = room.layoutVariant === 1 || room.layoutVariant === 3 ? -1 : 1;
+    if (room.containerKind === 'safe') {
+      const safe = buildWallSafe();
+      safe.group.position.set(-2.9 * flipX, 1.45, -ROOM_HALF_D + 0.16);
+      scene.add(safe.group);
+      animSafePivot = safe.doorPivot;
+      interactables.push({
+        id: 'container',
+        label: room.containerLabel,
+        action: 'container',
+        mesh: safe.group,
+      });
+      const key = buildBrassKey(room.isFinale ? 0xfbbf24 : 0xd8e2f0);
+      key.position.set(-2.9 * flipX, 1.38, -ROOM_HALF_D + 0.42);
+      key.visible = false;
+      scene.add(key);
+      keyMesh = key;
+      interactables.push({
+        id: 'key',
+        label: `${room.keyLabel} Al`,
+        action: 'key',
+        mesh: key,
+      });
+    } else {
+      const chest = buildIronChest();
+      chest.group.position.set(2.9 * flipX, 0, -1.35);
+      chest.group.rotation.y = flipX > 0 ? -0.4 : 0.4;
+      scene.add(chest.group);
+      animChestLid = chest.lidPivot;
+      interactables.push({
+        id: 'container',
+        label: room.containerLabel,
+        action: 'container',
+        mesh: chest.group,
+      });
+      const key = buildBrassKey(room.isFinale ? 0xfbbf24 : 0xe8b948);
+      key.position.set(2.9 * flipX, 0.92, -1.35);
+      key.visible = false;
+      scene.add(key);
+      keyMesh = key;
+      interactables.push({
+        id: 'key',
+        label: `${room.keyLabel} Al`,
+        action: 'key',
+        mesh: key,
+      });
+    }
+
+    // 4. Centerpiece Furniture carrying clueToContainer
+    let centerMesh: THREE.Group;
+    if (room.chapter.theme === 'lab') {
+      centerMesh = buildPotionBench();
+    } else if (room.chapter.theme === 'ward' || room.chapter.theme === 'asylum') {
+      centerMesh = buildOperatingTable();
+    } else if (room.isVault) {
+      centerMesh = buildVelvetPedestal();
+    } else {
+      centerMesh = buildOakDesk(tex);
+      const lamp = buildBankerLamp();
+      lamp.position.set(0.85, 0.98, 0);
+      centerMesh.add(lamp);
+    }
+    centerMesh.position.set(0, 0, -1.25);
+    scene.add(centerMesh);
+    const candelabra = buildCandelabra();
+    candelabra.position.set(-0.75, room.isVault ? 1.18 : 0.98, 0.05);
+    centerMesh.add(candelabra);
+    interactables.push({
+      id: 'clueToContainer',
+      label: room.clueToContainer.label,
+      action: 'clue',
+      title: room.clueToContainer.title,
+      body: room.clueToContainer.body,
+      mesh: centerMesh,
+    });
+
+    // 5. Wall Painting or Mirror carrying clueA
+    const wallClueMesh =
+      room.chapter.theme === 'ward' || room.chapter.theme === 'theater'
+        ? buildWallMirror()
+        : buildOilPainting(tex);
+    wallClueMesh.position.set(-ROOM_HALF_W + 0.08, 2.08, -1.1);
+    wallClueMesh.rotation.y = Math.PI / 2;
+    scene.add(wallClueMesh);
+    interactables.push({
+      id: 'clueA',
+      label: room.clueA.label,
+      action: 'clue',
+      title: room.clueA.title,
+      body: room.clueA.body,
+      mesh: wallClueMesh,
+    });
+
+    // 6. Grandfather Clock carrying clueB
+    const clockProp = buildGrandfatherClock(tex);
+    clockProp.group.position.set(3.55, 0, -ROOM_HALF_D + 0.34);
+    scene.add(clockProp.group);
+    animPendulum = clockProp.pendulum;
+    interactables.push({
+      id: 'clueB',
+      label: room.clueB.label,
+      action: 'clue',
+      title: room.clueB.title,
+      body: room.clueB.body,
+      mesh: clockProp.group,
+    });
+
+    // Secondary atmosphere props
+    const shelf = buildBookshelf();
+    shelf.position.set(ROOM_HALF_W - 0.28, 0, -0.3);
+    shelf.rotation.y = -Math.PI / 2;
+    scene.add(shelf);
+
+    const chair = buildArmchair();
+    chair.position.set(-winSide * 3.1, 0, 2.35);
+    chair.rotation.y = winSide > 0 ? 2.2 : -2.2;
+    scene.add(chair);
+
+    // Input State
+    const keys = new Set<string>();
+    let yaw = 0;
+    let pitch = 0;
+    let dragging = false;
+    let lastX = 0;
+    let lastY = 0;
+    const raycaster = new THREE.Raycaster();
+    const centerNdc = new THREE.Vector2(0, 0);
+    let currentTarget: InteractableDef | null = null;
+    let rayTimer = 0;
+    let doorOpenAngle = 0;
+    let safeOpenAngle = 0;
+    let chestOpenAngle = 0;
+    let vaultSpin = 0;
+
+    // Storm & Light Flicker Timers
+    let nextLightningAt = 6 + Math.random() * room.stormFrequency;
+    let lightningDur = 0;
+    let nextFlickerAt = 4 + Math.random() * 9;
+    let flickerDur = 0;
+
+    const triggerInteract = () => {
+      if (modalOpenRef.current || scareActiveRef.current || !currentTarget) return;
+      const t = currentTarget;
+      if (t.action === 'clue') {
+        playInteractClick(soundRef.current);
+        const title = t.title || t.label;
+        setClueModal({ title, body: t.body || '' });
+        setInventory((prev) => {
+          const next = prev.includes(title) ? prev : [...prev, title];
+          if (online.roomCode) {
+            void online.syncEscapeState({ inventory: next });
+          }
+          return next;
+        });
+      } else if (t.action === 'container') {
+        if (containerUnlockedRef.current) {
+          showToast('Bu kasa/sandık zaten açık!');
+        } else {
+          playInteractClick(soundRef.current);
+          setKeypadInput('');
+          setKeypadError(false);
+          setKeypadMode('container');
+        }
+      } else if (t.action === 'doorKeypad') {
+        if (doorCodeUnlockedRef.current) {
+          showToast('Kapı şifresi zaten çözüldü!');
+        } else {
+          playInteractClick(soundRef.current);
+          setKeypadInput('');
+          setKeypadError(false);
+          setKeypadMode('door');
+        }
+      } else if (t.action === 'key') {
+        if (containerUnlockedRef.current && !hasKeyRef.current) {
+          playKeyPickup(soundRef.current);
+          setHasKey(true);
+          if (keyMesh) keyMesh.visible = false;
+          setInventory((prev) => {
+            const next = prev.includes(room.keyLabel) ? prev : [...prev, room.keyLabel];
+            if (online.roomCode) {
+              void online.syncEscapeState({ solvedIds: ['key'], inventory: next });
+            }
+            return next;
+          });
+          showToast(`${room.keyLabel} alındı! Şimdi çıkış kapısının şifresini gir!`);
+        }
+      } else if (t.action === 'door' || t.action === 'vault') {
+        if (!doorCodeUnlockedRef.current) {
+          playLockError(soundRef.current);
+          showToast('Önce kapı şifre panelini çöz!');
+          return;
+        }
+        if (!hasKeyRef.current) {
+          playLockError(soundRef.current);
+          showToast(`Önce ${room.containerKind === 'safe' ? 'duvar kasasını' : 'demir sandığı'} açıp ${room.keyLabel} al!`);
+          return;
+        }
+        playEscapeVictory(soundRef.current);
+        setEscaped(true);
+        const nextHighest = Math.max(highestRoom, Math.min(TOTAL_ESCAPE_ROOMS, room.id + 1));
+        setHighestRoom(nextHighest);
+        saveProgress(nextHighest, room.id);
+      }
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (typeof e.key !== 'string') return;
+      const k = e.key.toLowerCase();
+      keys.add(k);
+      if (k === 'e' && !modalOpenRef.current) {
+        triggerInteract();
+      } else if (k === 'h' && !modalOpenRef.current) {
+        setDockOpen((prev) => !prev);
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (typeof e.key !== 'string') return;
+      keys.delete(e.key.toLowerCase());
+    };
+    const onMouseMove = (e: MouseEvent) => {
+      if (modalOpenRef.current || scareActiveRef.current) return;
+      const sens = Math.max(0.2, Math.min(3.0, sensRef.current));
+      if (document.pointerLockElement === renderer.domElement) {
+        yaw -= e.movementX * 0.0024 * sens;
+        pitch = THREE.MathUtils.clamp(pitch - e.movementY * 0.0024 * sens, -1.15, 1.15);
+      } else if (dragging) {
+        const dx = e.clientX - lastX;
+        const dy = e.clientY - lastY;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        yaw -= dx * 0.005 * sens;
+        pitch = THREE.MathUtils.clamp(pitch - dy * 0.004 * sens, -1.15, 1.15);
+      }
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      if (modalOpenRef.current || scareActiveRef.current) return;
+      if (e.button === 0 && e.pointerType === 'mouse' && document.pointerLockElement === renderer.domElement) {
+        triggerInteract();
+        return;
+      }
+      dragging = true;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      if (e.pointerType === 'mouse' && !document.pointerLockElement) {
+        renderer.domElement.requestPointerLock?.();
+      }
+    };
+    const onPointerUp = () => {
+      dragging = false;
+    };
+    const onPointerLockChange = () => {
+      setPointerLocked(document.pointerLockElement === renderer.domElement);
+    };
+    const onResize = () => {
+      const w = mount.clientWidth || window.innerWidth;
+      const h = mount.clientHeight || window.innerHeight;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('resize', onResize);
+    document.addEventListener('pointerlockchange', onPointerLockChange);
+    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+
+    const clock = new THREE.Clock();
+    const _fwd = new THREE.Vector3();
+    const _right = new THREE.Vector3();
+    const _move = new THREE.Vector3();
+    const _camDir = new THREE.Vector3();
+    let frameId = 0;
+    let disposed = false;
+
+    const afterDraw = (cb: () => void) => {
+      const gl = renderer.getContext() as WebGL2RenderingContext;
+      const sync = gl.fenceSync ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : null;
+      if (!sync) {
+        frameId = window.setTimeout(cb, 80);
+        return;
+      }
+      gl.flush();
+      const poll = () => {
+        if (disposed) return;
+        const st = gl.getSyncParameter(sync, gl.SYNC_STATUS);
+        if (st === gl.UNSIGNALED) {
+          frameId = window.setTimeout(poll, 5);
+        } else {
+          gl.deleteSync(sync);
+          frameId = window.setTimeout(cb, 80);
+        }
+      };
+      frameId = window.setTimeout(poll, 5);
+    };
+
+    const tick = () => {
+      if (disposed) return;
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const t = clock.elapsedTime;
+
+      // Player Movement
+      if (!modalOpenRef.current && !scareActiveRef.current) {
+        let f = 0;
+        let r = 0;
+        if (keys.has('w') || keys.has('arrowup')) f += 1;
+        if (keys.has('s') || keys.has('arrowdown')) f -= 1;
+        if (keys.has('d') || keys.has('arrowright')) r += 1;
+        if (keys.has('a') || keys.has('arrowleft')) r -= 1;
+
+        if (f !== 0 || r !== 0) {
+          _fwd.set(-Math.sin(yaw), 0, -Math.cos(yaw));
+          _right.set(Math.cos(yaw), 0, -Math.sin(yaw));
+          _move.set(0, 0, 0).addScaledVector(_fwd, f).addScaledVector(_right, r).normalize();
+          const speed = keys.has('shift') ? 4.8 : 3.4;
+          camera.position.x = THREE.MathUtils.clamp(
+            camera.position.x + _move.x * speed * dt,
+            -ROOM_HALF_W + 0.75,
+            ROOM_HALF_W - 0.75
+          );
+          camera.position.z = THREE.MathUtils.clamp(
+            camera.position.z + _move.z * speed * dt,
+            -ROOM_HALF_D + 0.85,
+            ROOM_HALF_D - 0.75
+          );
+          camera.position.y = EYE_HEIGHT + Math.sin(t * 9) * 0.035;
+        } else {
+          camera.position.y = THREE.MathUtils.damp(camera.position.y, EYE_HEIGHT, 8, dt);
+        }
+      }
+
+      // Jumpscare figure lunge right in front of the player!
+      let shakeX = 0;
+      let shakeY = 0;
+      if (scareTimer > 0) {
+        scareTimer = Math.max(0, scareTimer - dt);
+        camera.getWorldDirection(_camDir);
+        const dist = 0.72 + Math.sin(scareTimer * 28) * 0.08;
+        scaryFigure.position
+          .copy(camera.position)
+          .addScaledVector(_camDir, dist);
+        scaryFigure.position.y = camera.position.y - 2.15;
+        scaryFigure.lookAt(camera.position.x, scaryFigure.position.y, camera.position.z);
+        scareLight.position.copy(camera.position).addScaledVector(_camDir, 0.35);
+        scareLight.intensity = 6.5 + Math.sin(t * 60) * 3.5;
+        shakeX = (Math.random() - 0.5) * 0.14;
+        shakeY = (Math.random() - 0.5) * 0.14;
+        if (scareTimer <= 0) {
+          scaryFigure.visible = false;
+          scareLight.intensity = 0;
+        }
+      }
+
+      camera.rotation.set(pitch + shakeY, yaw + shakeX, 0, 'YXZ');
+
+      // Periodic Lightning Storm & Thunder
+      if (t >= nextLightningAt) {
+        lightningDur = 0.42;
+        nextLightningAt = t + room.stormFrequency * (0.65 + Math.random() * 0.75);
+        setLightningFlash(true);
+        window.setTimeout(() => setLightningFlash(false), 180);
+        window.setTimeout(() => playThunderCrack(soundRef.current), 260);
+      }
+      if (lightningDur > 0) {
+        lightningDur = Math.max(0, lightningDur - dt);
+        lightningLight.intensity = Math.sin(lightningDur * 38) > 0.15 ? 4.8 : 0.4;
+      } else {
+        lightningLight.intensity = 0;
+      }
+
+      // Random Horror Light Flicker / Blackout
+      if (t >= nextFlickerAt) {
+        flickerDur = 0.55 + Math.random() * 0.65;
+        nextFlickerAt = t + 6 + Math.random() * (14 - room.scareAggression * 5);
+        playLightFlicker(soundRef.current);
+      }
+      if (flickerDur > 0) {
+        flickerDur = Math.max(0, flickerDur - dt);
+        const on = Math.sin(t * 48) > 0.28;
+        lanternLight.intensity = on ? baseLanternIntensity * 0.6 : 0.08;
+        hemi.intensity = on ? 0.42 : 0.1;
+      } else {
+        lanternLight.intensity = baseLanternIntensity + Math.sin(t * 2.8) * 0.18;
+        hemi.intensity = 0.52;
+      }
+
+      // Animated Room Props
+      if (animPendulum) animPendulum.rotation.z = Math.sin(t * 2.2) * 0.14;
+      if (containerUnlockedRef.current && keyMesh && !hasKeyRef.current) {
+        keyMesh.visible = true;
+        keyMesh.rotation.y += dt * 1.9;
+      }
+      if (animSafePivot) {
+        const target = containerUnlockedRef.current ? -1.85 : 0;
+        safeOpenAngle = THREE.MathUtils.damp(safeOpenAngle, target, 5, dt);
+        animSafePivot.rotation.y = safeOpenAngle;
+      }
+      if (animChestLid) {
+        const target = containerUnlockedRef.current ? -1.25 : 0;
+        chestOpenAngle = THREE.MathUtils.damp(chestOpenAngle, target, 5, dt);
+        animChestLid.rotation.x = chestOpenAngle;
+      }
+      if (animDoorLeaf) {
+        const target = escapedRef.current ? -1.55 : 0;
+        doorOpenAngle = THREE.MathUtils.damp(doorOpenAngle, target, 3.8, dt);
+        animDoorLeaf.rotation.y = doorOpenAngle;
+      }
+      if (animVaultWheel) {
+        const targetSpin = doorCodeUnlockedRef.current ? Math.PI * 2 : 0;
+        vaultSpin = THREE.MathUtils.damp(vaultSpin, targetSpin, 2.5, dt);
+        animVaultWheel.rotation.z = vaultSpin;
+      }
+
+      // Throttled Raycast
+      rayTimer += dt;
+      if (rayTimer > 0.08 && !modalOpenRef.current && !scareActiveRef.current) {
+        rayTimer = 0;
+        raycaster.setFromCamera(centerNdc, camera);
+        let found: InteractableDef | null = null;
+        let bestDist = 4.6;
+        for (const item of interactables) {
+          if (!item.mesh.visible) continue;
+          const hits = raycaster.intersectObject(item.mesh, true);
+          if (hits.length > 0 && hits[0].distance < bestDist) {
+            bestDist = hits[0].distance;
+            found = item;
+          }
+        }
+        if (found?.id !== currentTarget?.id) {
+          currentTarget = found;
+          setHoverLabel(found ? found.label : null);
+        }
+      }
+
+      renderer.render(scene, camera);
+      if (isSoftwareGl) afterDraw(tick);
+      else frameId = requestAnimationFrame(tick);
+    };
+
+    if (!isSoftwareGl) {
+      renderer.compile(scene, camera);
+    }
+    tick();
+
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(frameId);
+      window.clearTimeout(frameId);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('resize', onResize);
+      document.removeEventListener('pointerlockchange', onPointerLockChange);
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      if (document.pointerLockElement === renderer.domElement) {
+        document.exitPointerLock?.();
+      }
+      envTex.dispose();
+      tex.dispose();
+      renderer.dispose();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomId, phase]);
+
+  const handleExit = () => {
+    stopEscapeAmbience();
+    if (online.roomCode) {
+      void online.leaveRoom();
+    }
+    if (isStandalone) {
+      window.close();
+      return;
+    }
+    onBackToLauncher();
+  };
+
+  // === ACCOUNT MAIN MENU (Horror Styled) ===
+  if (phase === 'menu') {
+    return (
+      <div className="min-h-screen w-screen bg-[#07090f] text-white flex flex-col items-center justify-center p-4 sm:p-8 overflow-y-auto">
+        <div className="w-full max-w-4xl flex flex-col gap-6">
+          {/* Top Bar */}
+          <div className="flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={handleExit}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/8 hover:bg-white/15 border border-white/15 text-xs font-bold cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>{isStandalone ? 'Kapat' : 'NovaPlay'}</span>
+            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPatchNotesOpen(true)}
+                className="px-3.5 py-2 rounded-xl bg-white/8 hover:bg-white/15 border border-white/15 text-xs font-bold cursor-pointer"
+              >
+                Yama Notları
+              </button>
+              <button
+                type="button"
+                onClick={() => setSoundOn((s) => !s)}
+                aria-label={soundOn ? 'Sesi kapat' : 'Sesi aç'}
+                className="w-9 h-9 rounded-xl bg-white/8 hover:bg-white/15 border border-white/15 flex items-center justify-center cursor-pointer"
+              >
+                {soundOn ? <Volume2 className="w-4 h-4 text-amber-300" /> : <VolumeX className="w-4 h-4 text-slate-400" />}
+              </button>
+            </div>
+          </div>
+
+          {/* Hero Title */}
+          <div className="rounded-3xl bg-gradient-to-br from-[#140d14] via-[#101320] to-[#0a0c12] border border-red-500/25 p-6 sm:p-9 shadow-2xl">
+            <div className="inline-flex items-center gap-2 text-xs font-extrabold text-amber-300 mb-3">
+              <Zap className="w-4 h-4 text-red-400" />
+              <span>10 Bölüm · 100 Korku Odası · Her 10 Odada Zorlaşan Matematik Şifreleri</span>
+            </div>
+            <h1 className="font-display text-4xl sm:text-5xl font-extrabold tracking-tight text-white">
+              Kilitli Oda
+            </h1>
+            <p className="mt-2.5 text-sm sm:text-base text-slate-300 max-w-2xl leading-relaxed">
+              Şifreler artık hazır verilmiyor! Topla, çıkar, çarp, böl ve denklemleri çözerek sandık→kapı şifrelerini bul. Her 10 odada işlemler daha da zorlaşır; 3 hatalı denemede karanlıktan biri çıkar. Kaldığın oda: <span className="text-amber-300 font-bold">Oda {roomId}/{TOTAL_ESCAPE_ROOMS} ({room.chapter.difficultyName})</span>.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            {/* Account Panel */}
+            <section className="rounded-3xl bg-[#0e121d] border border-white/12 p-6 flex flex-col gap-4">
+              <div className="flex items-center gap-2">
+                <UserIcon className="w-5 h-5 text-amber-300" />
+                <h2 className="font-display text-xl font-extrabold">Hesap</h2>
+              </div>
+
+              {!online.user ? (
+                <>
+                  <div className="flex gap-1.5 p-1 rounded-xl bg-[#070a12]">
+                    {(['login', 'register', 'guest'] as const).map((tab) => (
+                      <button
+                        key={tab}
+                        type="button"
+                        onClick={() => {
+                          setAuthTab(tab);
+                          online.setErrorMsg(null);
+                        }}
+                        className={`flex-1 py-2 rounded-lg text-xs font-extrabold cursor-pointer ${
+                          authTab === tab ? 'bg-amber-600 text-white' : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {tab === 'login' ? 'Giriş' : tab === 'register' ? 'Hesap Aç' : 'Hızlı Gir'}
+                      </button>
+                    ))}
+                  </div>
+                  <form onSubmit={(e) => void handleAuthSubmit(e)} className="flex flex-col gap-3">
+                    {authTab === 'guest' ? (
+                      <input
+                        type="text"
+                        required
+                        minLength={2}
+                        maxLength={24}
+                        value={guestName}
+                        onChange={(e) => setGuestName(e.target.value)}
+                        placeholder="Oyuncu ismin"
+                        className="h-11 px-3.5 rounded-xl bg-[#070a12] border border-white/15 text-sm font-bold text-white focus:outline-none focus:border-amber-400"
+                      />
+                    ) : (
+                      <>
+                        <input
+                          type="text"
+                          required
+                          minLength={2}
+                          value={authId}
+                          onChange={(e) => setAuthId(e.target.value)}
+                          placeholder="Kullanıcı adı"
+                          className="h-11 px-3.5 rounded-xl bg-[#070a12] border border-white/15 text-sm font-bold text-white focus:outline-none focus:border-amber-400"
+                        />
+                        <input
+                          type="password"
+                          required
+                          minLength={6}
+                          value={authPass}
+                          onChange={(e) => setAuthPass(e.target.value)}
+                          placeholder="Şifre (en az 6)"
+                          className="h-11 px-3.5 rounded-xl bg-[#070a12] border border-white/15 text-sm font-bold text-white focus:outline-none focus:border-amber-400"
+                        />
+                      </>
+                    )}
+                    {online.errorMsg && (
+                      <div className="rounded-xl bg-rose-500/15 border border-rose-400/35 px-3 py-2 text-xs font-bold text-rose-200">
+                        {online.errorMsg}
+                      </div>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={online.busy}
+                      className="h-11 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-sm font-extrabold cursor-pointer disabled:opacity-60"
+                    >
+                      {online.busy ? 'Bağlanıyor...' : authTab === 'login' ? 'Giriş Yap' : authTab === 'register' ? 'Hesap Oluştur' : 'Hızlı Giriş Yap'}
+                    </button>
+                  </form>
+                </>
+              ) : (
+                <div className="flex flex-col gap-4">
+                  <div className="rounded-2xl bg-[#070a12] border border-emerald-400/25 p-4 flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-base font-extrabold text-white">
+                        {online.user.displayName} {online.user.isFounder ? '· Kurucu' : ''}
+                      </div>
+                      <div className="text-xs text-emerald-300 font-semibold">
+                        Çevrimiçi bağlı · Oda {highestRoom}/{TOTAL_ESCAPE_ROOMS} açık
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void online.signOutUser()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/8 hover:bg-rose-500/20 text-xs font-bold text-slate-300 hover:text-rose-200 cursor-pointer"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>Çıkış</span>
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleStartSolo}
+                    className="w-full h-13 rounded-2xl bg-amber-600 hover:bg-amber-500 border-b-4 border-amber-800 text-white font-display text-lg font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Play className="w-5 h-5 fill-current" />
+                    <span>Tek Başına Oyna (Oda {roomId})</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setRoomMapOpen(true)}
+                    className="w-full h-11 rounded-xl bg-white/8 hover:bg-white/15 border border-white/15 text-xs font-extrabold text-slate-100 flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Grid className="w-4 h-4 text-amber-300" />
+                    <span>100 Oda Seçici</span>
+                  </button>
+                </div>
+              )}
+
+              {!online.user && (
+                <button
+                  type="button"
+                  onClick={handleStartSolo}
+                  className="w-full h-11 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-bold text-slate-200 cursor-pointer"
+                >
+                  Hesapsız Tek Başına Devam Et
+                </button>
+              )}
+            </section>
+
+            {/* Online Co-op & Server List */}
+            <section className="rounded-3xl bg-[#0e121d] border border-white/12 p-6 flex flex-col gap-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Users className="w-5 h-5 text-sky-300" />
+                  <h2 className="font-display text-xl font-extrabold">Online Co-op</h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void fetchOpenServers()}
+                  className="p-2 rounded-lg bg-white/8 hover:bg-white/15 text-slate-200 cursor-pointer"
+                  aria-label="Sunucuları yenile"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex flex-col gap-2.5">
+                <input
+                  type="text"
+                  maxLength={28}
+                  value={serverNameDraft}
+                  onChange={(e) => setServerNameDraft(e.target.value)}
+                  placeholder="Sunucu adı (isteğe bağlı)"
+                  className="h-10 px-3 rounded-xl bg-[#070a12] border border-white/15 text-xs font-bold text-white focus:outline-none focus:border-sky-400"
+                />
+                <button
+                  type="button"
+                  disabled={!online.user || online.busy}
+                  onClick={() => void handleCreateOnline()}
+                  className="h-11 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Online Sunucu Kur</span>
+                </button>
+              </div>
+
+              <div className="flex gap-2 pt-2 border-t border-white/10">
+                <input
+                  type="text"
+                  maxLength={6}
+                  value={joinCodeDraft}
+                  onChange={(e) => setJoinCodeDraft(e.target.value.toUpperCase())}
+                  placeholder="Oda kodu (ör: K7M9P2)"
+                  className="flex-1 h-10 px-3 rounded-xl bg-[#070a12] border border-white/15 text-xs font-mono font-bold text-white uppercase focus:outline-none focus:border-sky-400"
+                />
+                <button
+                  type="button"
+                  disabled={!online.user || online.busy || joinCodeDraft.trim().length !== 6}
+                  onClick={() => void handleJoinOnline()}
+                  className="h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                >
+                  Katıl
+                </button>
+              </div>
+
+              <div className="flex flex-col gap-2 pt-2 border-t border-white/10 max-h-44 overflow-y-auto">
+                <div className="text-[11px] font-bold text-slate-400">
+                  Açık Sunucular ({openServers.length})
+                </div>
+                {openServers.length === 0 ? (
+                  <div className="rounded-xl bg-[#070a12] border border-white/10 p-3 text-xs text-slate-400 text-center">
+                    Şu an açık Kilitli Oda sunucusu yok.
+                  </div>
+                ) : (
+                  openServers.map((s) => (
+                    <div
+                      key={s.code}
+                      className="flex items-center justify-between gap-2 rounded-xl bg-[#070a12] border border-white/10 px-3 py-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-extrabold text-white truncate">{s.name}</div>
+                        <div className="text-[10px] text-slate-400">
+                          {s.hostName} · {s.playerCount}/{s.maxPlayers} · {s.code}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!online.user}
+                        onClick={() => void handleJoinOnline(s.code)}
+                        className="px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-[11px] font-extrabold text-white cursor-pointer disabled:opacity-50"
+                      >
+                        Gir
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </section>
+          </div>
+        </div>
+
+        {/* 100-Room Chapter Navigator Modal */}
+        {roomMapOpen && (
+          <RoomMapModal
+            currentRoomId={roomId}
+            highestRoom={highestRoom}
+            chapterId={mapChapterId}
+            onSelectChapter={setMapChapterId}
+            onPickRoom={(id) => {
+              switchRoom(id);
+              setPhase('play');
+            }}
+            onClose={() => setRoomMapOpen(false)}
+          />
+        )}
+        <PatchNotesModal open={patchNotesOpen} gameId="oyun-4" onClose={() => setPatchNotesOpen(false)} />
+      </div>
+    );
+  }
+
+  if (webglError) {
+    return (
+      <div className="min-h-screen bg-[#0c0f16] text-white flex flex-col items-center justify-center p-6 text-center gap-4">
+        <Lock className="w-12 h-12 text-amber-400" />
+        <h1 className="font-display text-2xl font-bold">3D Görüntü Başlatılamadı</h1>
+        <p className="text-sm text-slate-300 max-w-md">
+          WebGL desteği kullanılamıyor. Grafik sürücünü kontrol edip tekrar dene.
+        </p>
+        <button
+          type="button"
+          onClick={handleExit}
+          className="px-6 py-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer"
+        >
+          {isStandalone ? 'Kapat' : 'Başlatıcıya Dön'}
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative w-screen h-screen overflow-hidden bg-[#0a0c12] text-white select-none">
+      {/* Isolated WebGL Container */}
+      <div ref={mountRef} className="absolute inset-0" />
+
+      {/* Lightning Flash Overlay */}
+      {lightningFlash && (
+        <div className="pointer-events-none fixed inset-0 z-15 bg-blue-100/25" />
+      )}
+
+      {/* Jumpscare Crimson Vignette Overlay */}
+      {jumpscareActive && (
+        <div className="pointer-events-none fixed inset-0 z-40 bg-red-900/55 flex items-center justify-center">
+          <div className="font-display text-5xl sm:text-7xl font-black tracking-wider text-red-100 drop-shadow-[0_0_25px_rgba(255,0,0,0.95)] animate-pulse">
+            YAKALANDIN!
+          </div>
+        </div>
+      )}
+
+      {/* Minimal Top-Left Header */}
+      <div className="fixed top-4 left-4 z-20 flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setPhase('menu')}
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0e131d]/92 hover:bg-[#192232] border border-white/15 text-xs font-semibold text-white cursor-pointer"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Menü</span>
+        </button>
+        <div className="hidden sm:flex items-center gap-2 text-xs font-semibold text-slate-200 bg-[#0e131d]/90 border border-white/12 px-3 py-2 rounded-xl">
+          <span className="text-amber-400 font-mono">Oda {room.id}/{TOTAL_ESCAPE_ROOMS}</span>
+          <span className="text-slate-500">·</span>
+          <span>{room.name}</span>
+          <span className="text-slate-500">·</span>
+          <span className="text-rose-300 font-mono">Zorluk {room.chapter.difficultyTier}/10</span>
+        </div>
+        {online.roomCode && (
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-sky-950/90 border border-sky-400/40 text-xs font-mono font-bold text-sky-200">
+            <Users className="w-3.5 h-3.5" />
+            <span>{online.roomCode} · {online.players.length}</span>
+          </div>
+        )}
+      </div>
+
+      {/* Minimal Top-Right Timer, Strikes & Audio */}
+      <div className="fixed top-4 right-4 z-20 flex items-center gap-2">
+        <div
+          title="3 hatalı şifrede korkutma figürü çıkar!"
+          className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-[#0e131d]/92 border border-red-500/35 text-xs font-mono font-bold tabular-nums text-red-300"
+        >
+          <ShieldAlert className="w-3.5 h-3.5" />
+          <span>{wrongStrikes}/3</span>
+        </div>
+        <div className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0e131d]/92 border border-white/15 text-xs font-mono font-bold tabular-nums">
+          <Clock className="w-3.5 h-3.5 text-amber-400" />
+          <span>{formatTime(elapsedSec)}</span>
+        </div>
+        <button
+          type="button"
+          onClick={() => setRoomMapOpen(true)}
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0e131d]/92 hover:bg-[#192232] border border-white/15 text-xs font-semibold text-amber-300 cursor-pointer"
+        >
+          <Grid className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">Odalar</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setSoundOn((s) => !s)}
+          aria-label={soundOn ? 'Sesi kapat' : 'Sesi aç'}
+          className="w-9 h-9 rounded-xl bg-[#0e131d]/92 hover:bg-[#192232] border border-white/15 flex items-center justify-center cursor-pointer"
+        >
+          {soundOn ? <Volume2 className="w-4 h-4 text-amber-300" /> : <VolumeX className="w-4 h-4 text-slate-400" />}
+        </button>
+      </div>
+
+      {/* Crosshair & Prompt */}
+      {!clueModal && !keypadMode && !escaped && !patchNotesOpen && !roomMapOpen && !jumpscareActive && (
+        <div className="pointer-events-none fixed inset-0 z-10 flex flex-col items-center justify-center">
+          <div
+            className={`w-2.5 h-2.5 rounded-full border-2 transition-transform ${
+              hoverLabel ? 'border-amber-400 scale-125 bg-amber-400/50' : 'border-white/75 bg-white/30'
+            }`}
+          />
+          {hoverLabel && (
+            <div className="mt-4 px-4 py-1.5 rounded-lg bg-[#0d121c]/92 border border-amber-400/45 text-xs font-semibold text-amber-200">
+              [E / Tıkla] {hoverLabel}
+            </div>
+          )}
+          {!pointerLocked && !hoverLabel && (
+            <div className="mt-6 text-[11px] text-slate-200/80 bg-[#0d121c]/75 px-3 py-1 rounded-md border border-white/10">
+              Bakmak için sahneye tıkla · WASD ile yürü
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Toast */}
+      {toast && (
+        <div className="fixed top-18 left-1/2 -translate-x-1/2 z-30 max-w-md px-4 py-2 rounded-xl bg-[#111827]/95 border border-amber-400/50 text-xs sm:text-sm font-semibold text-amber-100 shadow-xl text-center">
+          {toast}
+        </div>
+      )}
+
+      {/* Online Chat Panel */}
+      {online.roomCode && online.user && (
+        <RoomChatPanel
+          roomCode={online.roomCode}
+          currentUid={online.user.uid}
+          messages={online.messages}
+          onSendMessage={online.sendChatMessage}
+          bottomOffsetClass="bottom-28"
+          soundEnabled={soundOn}
+        />
+      )}
+
+      {/* Collapsible Bottom Control & Status Dock */}
+      <div
+        className={`fixed bottom-4 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center transition-transform duration-200 max-w-[94vw] ${
+          dockOpen ? 'translate-y-0' : 'translate-y-[calc(100%-34px)]'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => setDockOpen((p) => !p)}
+          className="inline-flex items-center gap-1.5 px-4 py-1 rounded-t-xl bg-[#0e131d]/95 border border-b-0 border-white/15 text-[11px] font-semibold text-slate-200 cursor-pointer"
+        >
+          {dockOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
+          <span>{dockOpen ? 'Gizle (H)' : 'Panel (H)'}</span>
+        </button>
+
+        <div className="flex flex-wrap items-center justify-center gap-2.5 px-4 py-2.5 rounded-2xl bg-[#0e131d]/95 border border-white/15 shadow-2xl">
+          <span className="text-xs font-bold text-slate-300">
+            {room.chapter.name}
+          </span>
+          <div className="flex items-center gap-2 text-xs text-slate-200 px-2.5 border-x border-white/10">
+            {hasKey ? (
+              <span className="inline-flex items-center gap-1 text-amber-300 font-semibold">
+                <KeyRound className="w-3.5 h-3.5" />
+                {room.keyLabel}
+              </span>
+            ) : containerUnlocked ? (
+              <span className="inline-flex items-center gap-1 text-emerald-300 font-semibold">
+                <Lock className="w-3.5 h-3.5" />
+                Anahtarı Al
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 text-slate-300">
+                <FileText className="w-3.5 h-3.5 text-sky-300" />
+                İpucu: {inventory.length}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const next = Math.min(room.hints.length - 1, hintIdx + 1);
+              setHintIdx(next);
+              setHintsUsed((h) => h + 1);
+              showToast(`İpucu: ${room.hints[next]}`);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600/20 hover:bg-amber-600/35 border border-amber-400/35 text-xs font-semibold text-amber-200 cursor-pointer"
+          >
+            <Lightbulb className="w-3.5 h-3.5" />
+            <span>İpucu</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setRoomMapOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/15 text-xs font-semibold text-slate-200 cursor-pointer"
+          >
+            <Grid className="w-3.5 h-3.5" />
+            <span>Oda Seç</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => switchRoom(roomId)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/15 text-xs font-semibold text-slate-200 cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Sıfırla</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Clue Modal */}
+      {clueModal && (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-4"
+          onClick={() => setClueModal(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-[#131926] border border-amber-400/40 p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4">
+              <h2 className="font-display text-xl font-bold text-amber-300">
+                {clueModal.title}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setClueModal(null)}
+                aria-label="Kapat"
+                className="w-8 h-8 rounded-lg border border-white/15 hover:bg-white/10 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="mt-4 text-sm text-slate-100 whitespace-pre-line leading-relaxed">
+              {clueModal.body}
+            </p>
+            <div className="mt-6 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setClueModal(null)}
+                className="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold cursor-pointer"
+              >
+                Tamam
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Dual Keypad Modal (Container or Exit Door) */}
+      {keypadMode && (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-4"
+          onClick={() => setKeypadMode(null)}
+        >
+          <div
+            className={`w-full max-w-xs rounded-2xl bg-[#131926] border-2 p-6 shadow-2xl ${
+              keypadError ? 'border-red-500' : 'border-amber-500/40'
+            }`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-2">
+              <h2 className="font-display text-lg font-bold text-white">
+                {keypadMode === 'container'
+                  ? `${room.containerKind === 'safe' ? 'Duvar Kasası' : 'Demir Sandık'}`
+                  : 'Çıkış Kapısı'} ({activeCode.length} hane)
+              </h2>
+              <button
+                type="button"
+                onClick={() => setKeypadMode(null)}
+                aria-label="Kapat"
+                className="w-8 h-8 rounded-lg border border-white/15 hover:bg-white/10 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex items-center justify-between text-[11px] font-bold mb-3">
+              <span className="text-slate-400">Hata hakkı</span>
+              <span className="text-red-400 font-mono">{wrongStrikes}/3 (3'te korkutma!)</span>
+            </div>
+
+            <div className="h-14 rounded-xl bg-[#071a16] border border-emerald-500/40 flex items-center justify-center font-mono text-3xl font-bold tracking-[0.28em] text-emerald-300 tabular-nums mb-4">
+              {keypadInput.padEnd(activeCode.length, '_')}
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', 'OK'].map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => {
+                    if (k === 'C') {
+                      playKeypadBeep(soundRef.current);
+                      setKeypadInput('');
+                    } else if (k === 'OK') {
+                      handleKeypadSubmit();
+                    } else if (keypadInput.length < activeCode.length) {
+                      playKeypadBeep(soundRef.current);
+                      setKeypadInput((p) => p + k);
+                    }
+                  }}
+                  className={`h-12 rounded-xl font-mono text-base font-bold cursor-pointer ${
+                    k === 'OK'
+                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                      : k === 'C'
+                      ? 'bg-rose-600/80 hover:bg-rose-700 text-white'
+                      : 'bg-white/10 hover:bg-white/20 text-white'
+                  }`}
+                >
+                  {k}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 100-Room Chapter Navigator Modal */}
+      {roomMapOpen && (
+        <RoomMapModal
+          currentRoomId={roomId}
+          highestRoom={highestRoom}
+          chapterId={mapChapterId}
+          onSelectChapter={setMapChapterId}
+          onPickRoom={(id) => switchRoom(id)}
+          onClose={() => setRoomMapOpen(false)}
+        />
+      )}
+
+      {/* Escaped Victory Modal */}
+      {escaped && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-4">
+          <div className="w-full max-w-md rounded-3xl bg-[#131926] border border-amber-400/50 p-7 text-center shadow-2xl">
+            <div className="mx-auto w-14 h-14 rounded-2xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center mb-4">
+              <Trophy className="w-8 h-8 text-amber-300" />
+            </div>
+            <h2 className="font-display text-3xl font-extrabold text-white">
+              {room.isFinale ? '100 Odanın Tamamından Kaçtın!' : `Oda ${room.id} Geçildi!`}
+            </h2>
+            <p className="mt-2 text-sm text-slate-300">
+              {room.name} odasının kilidini çözdün ve {room.keyLabel} ile ilerledin.
+            </p>
+            <div className="mt-5 grid grid-cols-2 gap-3 text-left">
+              <div className="rounded-xl bg-white/5 border border-white/10 p-3">
+                <div className="text-[11px] text-slate-400">Süre</div>
+                <div className="font-mono text-xl font-bold text-white tabular-nums">
+                  {formatTime(elapsedSec)}
+                </div>
+              </div>
+              <div className="rounded-xl bg-white/5 border border-white/10 p-3">
+                <div className="text-[11px] text-slate-400">İpucu</div>
+                <div className="font-mono text-xl font-bold text-amber-300 tabular-nums">
+                  {hintsUsed}
+                </div>
+              </div>
+            </div>
+            <div className="mt-6 flex flex-wrap justify-center gap-3">
+              {room.id < TOTAL_ESCAPE_ROOMS ? (
+                <button
+                  type="button"
+                  onClick={() => switchRoom(room.id + 1)}
+                  className="px-6 py-3 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-sm font-bold cursor-pointer"
+                >
+                  Oda {room.id + 1} →
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => switchRoom(1)}
+                  className="px-6 py-3 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-sm font-bold cursor-pointer"
+                >
+                  1. Odadan Başla
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setRoomMapOpen(true)}
+                className="px-5 py-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-sm font-bold cursor-pointer"
+              >
+                Oda Seç
+              </button>
+              <button
+                type="button"
+                onClick={handleExit}
+                className="px-5 py-3 rounded-xl bg-white/5 hover:bg-white/12 border border-white/15 text-slate-200 text-sm font-semibold cursor-pointer"
+              >
+                Çık
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <PatchNotesModal open={patchNotesOpen} gameId="oyun-4" onClose={() => setPatchNotesOpen(false)} />
+    </div>
+  );
+}
+
+interface RoomMapModalProps {
+  currentRoomId: number;
+  highestRoom: number;
+  chapterId: number;
+  onSelectChapter: (id: number) => void;
+  onPickRoom: (id: number) => void;
+  onClose: () => void;
+}
+
+function RoomMapModal({
+  currentRoomId,
+  highestRoom,
+  chapterId,
+  onSelectChapter,
+  onPickRoom,
+  onClose,
+}: RoomMapModalProps) {
+  const startId = (chapterId - 1) * 10 + 1;
+  const chapterRooms = ESCAPE_ROOMS.slice(startId - 1, startId + 9);
+  const chapter = ESCAPE_CHAPTERS[chapterId - 1] ?? ESCAPE_CHAPTERS[0];
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-3xl max-h-[88vh] overflow-y-auto rounded-3xl bg-[#10141f] border border-white/15 p-6 shadow-2xl flex flex-col gap-5"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display text-2xl font-extrabold text-white">
+              100 Oda Haritası
+            </h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              İlerleme: {highestRoom}/{TOTAL_ESCAPE_ROOMS} · İstediğin bölüme atlayıp deneyebilirsin
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Kapat"
+            className="w-9 h-9 rounded-xl border border-white/15 hover:bg-white/10 flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* 10 Chapter Tabs */}
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+          {ESCAPE_CHAPTERS.map((ch) => {
+            const active = ch.id === chapterId;
+            return (
+              <button
+                key={ch.id}
+                type="button"
+                onClick={() => onSelectChapter(ch.id)}
+                className={`px-2.5 py-2 rounded-xl border text-left cursor-pointer transition-colors ${
+                  active
+                    ? 'bg-amber-600 border-amber-300 text-white'
+                    : 'bg-[#090c14] border-white/10 text-slate-300 hover:border-white/30'
+                }`}
+              >
+                <div className="font-mono text-[10px] opacity-80">
+                  {ch.rangeLabel} · Sv.{ch.difficultyTier}
+                </div>
+                <div className="text-xs font-extrabold truncate">{ch.name}</div>
+                <div className="text-[10px] opacity-85 truncate">{ch.difficultyName}</div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Selected Chapter's 10 Rooms */}
+        <div className="flex flex-col gap-2">
+          <div className="text-xs font-bold text-amber-300">
+            Bölüm {chapter.id}: {chapter.name} · Zorluk {chapter.difficultyTier}/10 ({chapter.difficultyName})
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+            {chapterRooms.map((r) => {
+              const isCurrent = r.id === currentRoomId;
+              const isCleared = r.id < highestRoom;
+              return (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() => onPickRoom(r.id)}
+                  className={`p-3 rounded-2xl border text-left cursor-pointer transition-all hover:-translate-y-0.5 ${
+                    isCurrent
+                      ? 'bg-amber-600/25 border-amber-400 text-white'
+                      : r.isFinale
+                      ? 'bg-amber-500/20 border-amber-300 text-amber-100'
+                      : r.isVault
+                      ? 'bg-red-950/50 border-red-400/45 text-red-100'
+                      : isCleared
+                      ? 'bg-emerald-950/40 border-emerald-400/30 text-emerald-100'
+                      : 'bg-[#090c14] border-white/10 text-slate-200 hover:border-white/35'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-mono text-xs font-black">#{r.id}</span>
+                    {r.isFinale ? (
+                      <Trophy className="w-3.5 h-3.5 text-amber-300" />
+                    ) : r.isVault ? (
+                      <Lock className="w-3.5 h-3.5 text-red-300" />
+                    ) : null}
+                  </div>
+                  <div className="text-[11px] font-bold mt-1 line-clamp-2 leading-tight">
+                    {r.name}
+                  </div>
+                  <div className="font-mono text-[10px] text-slate-400 mt-1">
+                    {r.doorCode.length} hane
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

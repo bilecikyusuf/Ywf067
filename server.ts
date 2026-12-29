@@ -21,12 +21,12 @@ const TOKEN_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
 
 const VALID_HAIR = new Set(['short', 'curly', 'long', 'spiky', 'bun', 'ponytail', 'buns']);
 const VALID_FLOOR = new Set(['wood', 'marble', 'carpet', 'checker']);
-const VALID_GAMES = new Set(['sayi_kralligi', 'serbest_dunya']);
+const VALID_GAMES = new Set(['sayi_kralligi', 'serbest_dunya', 'escape_room']);
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
 const ROOM_CODE_RE = /^[A-Z0-9]{6}$/;
 
 type FloorStyle = 'wood' | 'marble' | 'carpet' | 'checker';
-type GameType = 'sayi_kralligi' | 'serbest_dunya';
+type GameType = 'sayi_kralligi' | 'serbest_dunya' | 'escape_room';
 
 interface StoredProfile {
   username: string;
@@ -67,6 +67,26 @@ interface StoredUser {
   createdAt: number;
   profile: StoredProfile | null;
   rpgProfile?: Record<string, unknown> | null;
+  friends?: string[];
+  friendRequests?: { fromSlug: string; fromUid: string; fromName: string; createdAt: number }[];
+}
+
+interface OnlinePresence {
+  uid: string;
+  slug: string;
+  displayName: string;
+  isFounder: boolean;
+  gameLabel: string;
+  roomCode: string | null;
+  updatedAt: number;
+}
+
+interface EscapeCoopState {
+  roomIdx: number;
+  solvedIds: string[];
+  inventory: string[];
+  strikes: number;
+  updatedAt: number;
 }
 
 interface DiskStore {
@@ -122,7 +142,9 @@ interface RoomMessage {
 
 interface ActiveRoom {
   code: string;
+  name: string;
   hostUid: string;
+  hostName: string;
   gameType: GameType;
   status: 'active' | 'closed';
   createdAt: number;
@@ -130,6 +152,7 @@ interface ActiveRoom {
   players: Map<string, RoomPlayer>;
   blocks: Map<string, RoomBlock>;
   messages: RoomMessage[];
+  escapeState?: EscapeCoopState;
 }
 
 interface AuthedRequest extends Request {
@@ -161,6 +184,7 @@ function loadStore(): DiskStore {
 
 const store: DiskStore = loadStore();
 const rooms = new Map<string, ActiveRoom>();
+const onlinePresence = new Map<string, OnlinePresence>();
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
 function persistStore(): void {
@@ -349,6 +373,9 @@ function publicUser(payload: TokenPayload) {
 
 function cleanStaleRooms(): void {
   const now = Date.now();
+  for (const [uid, p] of onlinePresence.entries()) {
+    if (now - p.updatedAt > 45_000) onlinePresence.delete(uid);
+  }
   for (const [code, room] of rooms.entries()) {
     for (const [uid, p] of room.players.entries()) {
       if (now - p.updatedAt > 90_000) room.players.delete(uid);
@@ -542,6 +569,177 @@ function findUserByUid(uid: string): StoredUser | undefined {
   return Object.values(store.users).find((u) => u.uid === uid);
 }
 
+// --- Live Online Presence (See Connected Players!) ---
+app.post('/api/presence/heartbeat', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.authUser!;
+  const gameLabel =
+    typeof req.body?.gameLabel === 'string' && req.body.gameLabel.trim()
+      ? req.body.gameLabel.trim().slice(0, 32)
+      : 'NovaPlay Lobi';
+  const roomCode =
+    typeof req.body?.roomCode === 'string' && ROOM_CODE_RE.test(req.body.roomCode.toUpperCase())
+      ? req.body.roomCode.toUpperCase()
+      : null;
+  const { slug } = normalizeIdentifier(user.displayName);
+  onlinePresence.set(user.uid, {
+    uid: user.uid,
+    slug,
+    displayName: user.displayName,
+    isFounder: user.isFounder,
+    gameLabel,
+    roomCode,
+    updatedAt: Date.now(),
+  });
+  res.json({ ok: true, onlineCount: onlinePresence.size });
+});
+
+app.get('/api/presence/online', (_req, res) => {
+  const now = Date.now();
+  for (const [uid, p] of onlinePresence.entries()) {
+    if (now - p.updatedAt > 45_000) onlinePresence.delete(uid);
+  }
+  const players = Array.from(onlinePresence.values()).map((p) => ({
+    uid: p.uid,
+    displayName: p.displayName,
+    isFounder: p.isFounder,
+    gameLabel: p.gameLabel,
+    roomCode: p.roomCode,
+  }));
+  res.json({ onlineCount: players.length, players });
+});
+
+// --- Friends System (Add by Username, Accept Requests, Live Online Status) ---
+app.get('/api/friends', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.authUser!;
+  if (user.isAnonymous) {
+    res.json({ friends: [], requests: [], isGuest: true });
+    return;
+  }
+  const me = findUserByUid(user.uid);
+  if (!me) {
+    res.json({ friends: [], requests: [], isGuest: true });
+    return;
+  }
+  const now = Date.now();
+  const friendSlugs = Array.isArray(me.friends) ? me.friends : [];
+  const friends = friendSlugs
+    .map((slug) => store.users[slug])
+    .filter((u): u is StoredUser => Boolean(u))
+    .map((u) => {
+      const live = onlinePresence.get(u.uid);
+      const isOnline = Boolean(live && now - live.updatedAt <= 45_000);
+      return {
+        uid: u.uid,
+        slug: u.slug,
+        displayName: u.displayName,
+        isFounder: u.isFounder,
+        isOnline,
+        gameLabel: isOnline && live ? live.gameLabel : 'Çevrimdışı',
+        roomCode: isOnline && live ? live.roomCode : null,
+      };
+    });
+  const requests = (Array.isArray(me.friendRequests) ? me.friendRequests : []).slice(0, 30);
+  res.json({ friends, requests, myHandle: me.displayName });
+});
+
+app.post('/api/friends/add', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.authUser!;
+  if (user.isAnonymous) {
+    res.status(403).json({ error: 'Arkadaş eklemek için önce hesap açıp giriş yapmalısın.' });
+    return;
+  }
+  const me = findUserByUid(user.uid);
+  if (!me) {
+    res.status(404).json({ error: 'Hesabın bulunamadı.' });
+    return;
+  }
+  const targetRaw = String(req.body?.username ?? '').trim();
+  const { slug: targetSlug } = normalizeIdentifier(targetRaw);
+  const target = store.users[targetSlug];
+  if (!target) {
+    res.status(404).json({ error: `"${targetRaw}" adlı oyuncu bulunamadı. Kullanıcı adını kontrol et.` });
+    return;
+  }
+  if (target.uid === me.uid) {
+    res.status(400).json({ error: 'Kendini arkadaş olarak ekleyemezsin.' });
+    return;
+  }
+  me.friends = Array.isArray(me.friends) ? me.friends : [];
+  target.friends = Array.isArray(target.friends) ? target.friends : [];
+  target.friendRequests = Array.isArray(target.friendRequests) ? target.friendRequests : [];
+  me.friendRequests = Array.isArray(me.friendRequests) ? me.friendRequests : [];
+
+  if (me.friends.includes(target.slug)) {
+    res.status(409).json({ error: `${target.displayName} zaten arkadaş listende!` });
+    return;
+  }
+
+  // If the target already sent a request to us, auto-accept mutually!
+  const incomingIdx = me.friendRequests.findIndex((r) => r.fromSlug === target.slug);
+  if (incomingIdx >= 0) {
+    me.friendRequests.splice(incomingIdx, 1);
+    me.friends.push(target.slug);
+    if (!target.friends.includes(me.slug)) target.friends.push(me.slug);
+    persistStoreNow();
+    res.json({ ok: true, status: 'accepted', message: `${target.displayName} artık arkadaşın!` });
+    return;
+  }
+
+  if (!target.friendRequests.some((r) => r.fromSlug === me.slug)) {
+    target.friendRequests.push({
+      fromSlug: me.slug,
+      fromUid: me.uid,
+      fromName: me.displayName,
+      createdAt: Date.now(),
+    });
+    persistStoreNow();
+  }
+  res.json({ ok: true, status: 'pending', message: `${target.displayName} oyuncusuna arkadaşlık isteği gönderildi!` });
+});
+
+app.post('/api/friends/accept', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.authUser!;
+  const me = findUserByUid(user.uid);
+  if (!me) {
+    res.status(404).json({ error: 'Hesap bulunamadı.' });
+    return;
+  }
+  const fromSlug = String(req.body?.fromSlug ?? '').trim().toLowerCase();
+  me.friendRequests = Array.isArray(me.friendRequests) ? me.friendRequests : [];
+  me.friends = Array.isArray(me.friends) ? me.friends : [];
+  const idx = me.friendRequests.findIndex((r) => r.fromSlug === fromSlug);
+  if (idx < 0) {
+    res.status(404).json({ error: 'İstek bulunamadı.' });
+    return;
+  }
+  const target = store.users[fromSlug];
+  me.friendRequests.splice(idx, 1);
+  if (target) {
+    if (!me.friends.includes(target.slug)) me.friends.push(target.slug);
+    target.friends = Array.isArray(target.friends) ? target.friends : [];
+    if (!target.friends.includes(me.slug)) target.friends.push(me.slug);
+  }
+  persistStoreNow();
+  res.json({ ok: true });
+});
+
+app.post('/api/friends/remove', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.authUser!;
+  const me = findUserByUid(user.uid);
+  if (!me) {
+    res.status(404).json({ error: 'Hesap bulunamadı.' });
+    return;
+  }
+  const slug = String(req.body?.slug ?? '').trim().toLowerCase();
+  me.friends = (Array.isArray(me.friends) ? me.friends : []).filter((s) => s !== slug);
+  const target = store.users[slug];
+  if (target && Array.isArray(target.friends)) {
+    target.friends = target.friends.filter((s) => s !== me.slug);
+  }
+  persistStoreNow();
+  res.json({ ok: true });
+});
+
 // --- Cross-Device Profile & House Sync (PC <-> Akıllı Tahta) ---
 app.get('/api/profile', requireAuth, (req: AuthedRequest, res) => {
   const user = req.authUser!;
@@ -687,6 +885,25 @@ function buildPlayerFromBody(user: TokenPayload, body: Record<string, unknown>, 
   };
 }
 
+// List all active joinable servers/rooms
+app.get('/api/rooms', (req, res) => {
+  const filterType = String(req.query.gameType ?? '').trim();
+  const list = Array.from(rooms.values())
+    .filter((r) => r.status === 'active' && (!filterType || r.gameType === filterType))
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .slice(0, 40)
+    .map((r) => ({
+      code: r.code,
+      name: r.name,
+      gameType: r.gameType,
+      hostName: r.hostName,
+      playerCount: r.players.size,
+      maxPlayers: r.gameType === 'escape_room' ? 6 : 25,
+      updatedAt: r.updatedAt,
+    }));
+  res.json({ servers: list, onlineCount: onlinePresence.size });
+});
+
 app.post('/api/rooms', requireAuth, (req: AuthedRequest, res) => {
   const user = req.authUser!;
   const rawType = String(req.body?.gameType ?? '');
@@ -696,9 +913,20 @@ app.post('/api/rooms', requireAuth, (req: AuthedRequest, res) => {
   }
   let code = makeRoomCode();
   for (let i = 0; i < 8 && rooms.has(code); i++) code = makeRoomCode();
+  const gameTitleMap: Record<GameType, string> = {
+    sayi_kralligi: 'Sayı Krallığı',
+    serbest_dunya: 'Serbest Dünya',
+    escape_room: 'Kilitli Oda',
+  };
+  const customName =
+    typeof req.body?.roomName === 'string' && req.body.roomName.trim()
+      ? req.body.roomName.trim().slice(0, 36)
+      : `${user.displayName} · ${gameTitleMap[rawType as GameType]}`;
   const room: ActiveRoom = {
     code,
+    name: customName,
     hostUid: user.uid,
+    hostName: user.displayName,
     gameType: rawType as GameType,
     status: 'active',
     createdAt: Date.now(),
@@ -706,16 +934,22 @@ app.post('/api/rooms', requireAuth, (req: AuthedRequest, res) => {
     players: new Map(),
     blocks: new Map(),
     messages: [],
+    escapeState:
+      rawType === 'escape_room'
+        ? { roomIdx: 0, solvedIds: [], inventory: [], strikes: 0, updatedAt: Date.now() }
+        : undefined,
   };
   const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
   room.players.set(user.uid, buildPlayerFromBody(user, body));
   rooms.set(code, room);
   res.status(201).json({
     roomCode: code,
+    roomName: room.name,
     isHost: true,
     players: Array.from(room.players.values()),
     blocks: Array.from(room.blocks.values()),
     messages: room.messages,
+    escapeState: room.escapeState,
   });
 });
 
@@ -736,13 +970,16 @@ app.post('/api/rooms/:code/join', requireAuth, (req: AuthedRequest, res) => {
     res.status(409).json({
       error:
         room.gameType === 'serbest_dunya'
-          ? 'Bu oda Serbest Dünya 3D oyununa ait.'
-          : 'Bu oda Sayı Krallığı 3D oyununa ait.',
+          ? 'Bu sunucu Serbest Dünya oyununa ait.'
+          : room.gameType === 'escape_room'
+          ? 'Bu sunucu Kilitli Oda oyununa ait.'
+          : 'Bu sunucu Sayı Krallığı oyununa ait.',
     });
     return;
   }
-  if (room.players.size >= 25 && !room.players.has(user.uid)) {
-    res.status(429).json({ error: 'Bu oda dolu (en fazla 25 oyuncu).' });
+  const maxPlayers = room.gameType === 'escape_room' ? 6 : 25;
+  if (room.players.size >= maxPlayers && !room.players.has(user.uid)) {
+    res.status(429).json({ error: `Bu sunucu dolu (en fazla ${maxPlayers} oyuncu).` });
     return;
   }
   const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
@@ -750,10 +987,12 @@ app.post('/api/rooms/:code/join', requireAuth, (req: AuthedRequest, res) => {
   room.updatedAt = Date.now();
   res.json({
     roomCode: code,
+    roomName: room.name,
     isHost: room.hostUid === user.uid,
     players: Array.from(room.players.values()),
     blocks: Array.from(room.blocks.values()),
     messages: room.messages,
+    escapeState: room.escapeState,
   });
 });
 
@@ -771,7 +1010,45 @@ app.get('/api/rooms/:code/state', requireAuth, (req: AuthedRequest, res) => {
     players: Array.from(room.players.values()),
     blocks: Array.from(room.blocks.values()),
     messages: room.messages,
+    escapeState: room.escapeState,
   });
+});
+
+app.post('/api/rooms/:code/escape-state', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.authUser!;
+  const code = String(req.params.code || '').trim().toUpperCase();
+  const room = rooms.get(code);
+  if (!room || !room.players.has(user.uid) || room.gameType !== 'escape_room') {
+    res.status(404).json({ error: 'Kilitli Oda sunucusu bulunamadı.' });
+    return;
+  }
+  const prev = room.escapeState ?? { roomIdx: 0, solvedIds: [], inventory: [], strikes: 0, updatedAt: Date.now() };
+  const solvedIn = Array.isArray(req.body?.solvedIds)
+    ? req.body.solvedIds.filter((s: unknown): s is string => typeof s === 'string').slice(0, 60)
+    : [];
+  const invIn = Array.isArray(req.body?.inventory)
+    ? req.body.inventory.filter((s: unknown): s is string => typeof s === 'string').slice(0, 60)
+    : [];
+  const mergedSolved = Array.from(new Set([...prev.solvedIds, ...solvedIn])).slice(0, 60);
+  const mergedInv = Array.from(new Set([...prev.inventory, ...invIn])).slice(0, 60);
+  const nextRoomIdx =
+    typeof req.body?.roomIdx === 'number'
+      ? Math.max(prev.roomIdx, Math.min(4, Math.floor(req.body.roomIdx)))
+      : prev.roomIdx;
+  const nextStrikes =
+    typeof req.body?.strikes === 'number'
+      ? Math.max(0, Math.min(3, Math.floor(req.body.strikes)))
+      : prev.strikes;
+
+  room.escapeState = {
+    roomIdx: req.body?.reset ? 0 : nextRoomIdx,
+    solvedIds: req.body?.reset ? [] : mergedSolved,
+    inventory: req.body?.reset ? [] : mergedInv,
+    strikes: req.body?.reset ? 0 : nextStrikes,
+    updatedAt: Date.now(),
+  };
+  room.updatedAt = Date.now();
+  res.json({ ok: true, escapeState: room.escapeState });
 });
 
 app.post('/api/rooms/:code/pose', requireAuth, (req: AuthedRequest, res) => {
@@ -871,8 +1148,57 @@ async function start(): Promise<void> {
   if (!IS_PROD) {
     const { createServer } = await import('vite');
     const vite = await createServer({
-      server: { middlewareMode: true, hmr: false, watch: null },
+      server: { middlewareMode: true, hmr: false, ws: false, watch: null },
       appType: 'spa',
+    });
+    // HMR is disabled in this environment; serve a WebSocket-free /@vite/client shim
+    // preserving all Vite client exports so CSS injection and React dev modules work
+    // without triggering "WebSocket closed without opened" errors.
+    app.get('/@vite/client', (_req, res) => {
+      res.type('application/javascript').send(`
+const styles = new Map();
+export function updateStyle(id, content) {
+  let style = styles.get(id);
+  if (!style) {
+    style = document.createElement('style');
+    style.setAttribute('type', 'text/css');
+    style.setAttribute('data-vite-dev-id', id);
+    document.head.appendChild(style);
+    styles.set(id, style);
+  }
+  style.textContent = content;
+}
+export function removeStyle(id) {
+  const style = styles.get(id);
+  if (style) {
+    document.head.removeChild(style);
+    styles.delete(id);
+  }
+}
+export function injectQuery(url, queryToInject) {
+  if (url[0] !== '.' && url[0] !== '/') return url;
+  const pathname = url.replace(/[?#].*$/, '');
+  const { search, hash } = new URL(url, 'http://vite.dev');
+  return pathname + '?' + queryToInject + (search ? '&' + search.slice(1) : '') + (hash || '');
+}
+export function createHotContext() {
+  return {
+    data: {},
+    accept() {},
+    acceptExports() {},
+    dispose() {},
+    prune() {},
+    invalidate() {},
+    on() {},
+    off() {},
+    send() {},
+  };
+}
+export class ErrorOverlay extends HTMLElement {
+  constructor() { super(); }
+  close() { this.remove(); }
+}
+`);
     });
     app.use(vite.middlewares);
   } else {

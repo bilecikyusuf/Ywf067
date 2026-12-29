@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   ArrowDown,
   ArrowLeft,
@@ -34,10 +35,18 @@ import {
   buildCritter3D,
   buildHero3D,
   buildPet3D,
-  createGroundTexture,
   setFastMaterialsMode,
   type CritterKind,
 } from '../rpg/world3d/builders';
+import { createWorldPbrTextures } from '../rpg/world3d/pbrTextures';
+import {
+  buildDetailedHouse3D,
+  buildDetailedTree3D,
+  buildGuardianMonster3D,
+  buildPlazaFountain3D,
+  buildSculptedCar3D,
+  buildStreetLamp3D,
+} from './serbestModels3D';
 import { createDefaultHero, loadRpgHero } from '../../utils/rpgStorage';
 import { PETS, computeHeroStats } from '../../types/rpg';
 import {
@@ -167,137 +176,12 @@ function blockKey(x: number, y: number, z: number): string {
   return `${x},${y},${z}`;
 }
 
-function buildEnterableHouseMesh(
-  w: number,
-  h: number,
-  d: number,
-  wallHex: string,
-  roofHex: string,
-  windowMats: THREE.MeshBasicMaterial[]
-): THREE.Group {
-  const g = new THREE.Group();
-  const wallMat = new THREE.MeshLambertMaterial({ color: wallHex });
-  const roofMat = new THREE.MeshLambertMaterial({ color: roofHex });
-  const doorMat = new THREE.MeshLambertMaterial({ color: '#78350f' });
-  const winMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
-  windowMats.push(winMat);
-
-  const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
-  body.position.y = h / 2;
-  g.add(body);
-
-  const roof = new THREE.Mesh(
-    new THREE.ConeGeometry(Math.max(w, d) * 0.78, h * 0.62, 4),
-    roofMat
-  );
-  roof.rotation.y = Math.PI / 4;
-  roof.position.y = h + h * 0.3;
-  g.add(roof);
-
-  // Door
-  const door = new THREE.Mesh(new THREE.BoxGeometry(1.15, 2.0, 0.14), doorMat);
-  door.position.set(0, 1.0, d / 2 + 0.05);
-  g.add(door);
-
-  // Glowing door threshold ring
-  const ring = new THREE.Mesh(
-    new THREE.RingGeometry(0.95, 1.32, 20),
-    new THREE.MeshBasicMaterial({ color: '#38bdf8', side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
-  );
-  ring.rotation.x = -Math.PI / 2;
-  ring.position.set(0, 0.09, d / 2 + 1.55);
-  g.add(ring);
-
-  // Windows
-  const winL = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.95, 0.12), winMat);
-  winL.position.set(-w * 0.3, h * 0.58, d / 2 + 0.05);
-  g.add(winL);
-  const winR = winL.clone();
-  winR.position.x = w * 0.3;
-  g.add(winR);
-
-  return g;
-}
-
-function buildCar3D(colorHex: string, accentHex: string, isHover?: boolean, isPolice?: boolean): {
-  group: THREE.Group;
-  headlightMat: THREE.MeshBasicMaterial;
-  sirenRed?: THREE.MeshBasicMaterial;
-  sirenBlue?: THREE.MeshBasicMaterial;
-} {
-  const g = new THREE.Group();
-  const bodyMat = new THREE.MeshLambertMaterial({ color: colorHex });
-  const accentMat = new THREE.MeshLambertMaterial({ color: accentHex });
-  const glassMat = new THREE.MeshLambertMaterial({ color: '#bae6fd' });
-  const wheelMat = new THREE.MeshLambertMaterial({ color: '#1e293b' });
-  const headlightMat = new THREE.MeshBasicMaterial({ color: '#fef9c3' });
-
-  const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.72, 3.8), bodyMat);
-  chassis.position.y = isHover ? 0.9 : 0.65;
-  g.add(chassis);
-
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.65, 1.9), accentMat);
-  cabin.position.set(0, (isHover ? 0.9 : 0.65) + 0.62, -0.2);
-  g.add(cabin);
-
-  const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.45, 0.12), glassMat);
-  windshield.position.set(0, (isHover ? 0.9 : 0.65) + 0.6, 0.76);
-  g.add(windshield);
-
-  // Headlights
-  const hlL = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.2, 0.1), headlightMat);
-  hlL.position.set(-0.66, isHover ? 0.92 : 0.68, 1.92);
-  g.add(hlL);
-  const hlR = hlL.clone();
-  hlR.position.x = 0.66;
-  g.add(hlR);
-
-  if (!isHover) {
-    const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.3, 10);
-    const wheelCoords: [number, number][] = [
-      [-1.12, 1.15],
-      [1.12, 1.15],
-      [-1.12, -1.15],
-      [1.12, -1.15],
-    ];
-    for (const [wx, wz] of wheelCoords) {
-      const w = new THREE.Mesh(wheelGeo, wheelMat);
-      w.rotation.z = Math.PI / 2;
-      w.position.set(wx, 0.42, wz);
-      g.add(w);
-    }
-  } else {
-    const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(1.3, 0.1, 6, 16),
-      new THREE.MeshBasicMaterial({ color: '#38bdf8' })
-    );
-    ring.rotation.x = Math.PI / 2;
-    ring.position.y = 0.35;
-    g.add(ring);
-  }
-
-  let sirenRed: THREE.MeshBasicMaterial | undefined;
-  let sirenBlue: THREE.MeshBasicMaterial | undefined;
-  if (isPolice) {
-    sirenRed = new THREE.MeshBasicMaterial({ color: '#ef4444' });
-    sirenBlue = new THREE.MeshBasicMaterial({ color: '#3b82f6' });
-    const barL = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.18, 0.3), sirenRed);
-    barL.position.set(-0.3, 1.68, -0.2);
-    g.add(barL);
-    const barR = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.18, 0.3), sirenBlue);
-    barR.position.set(0.3, 1.68, -0.2);
-    g.add(barR);
-  }
-
-  return { group: g, headlightMat, sirenRed, sirenBlue };
-}
-
 export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGameProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const [tool, setTool] = useState<ToolMode>('walk');
   const [selectedColor, setSelectedColor] = useState<string>(BLOCK_PALETTE[0].hex);
   const [timeMode, setTimeMode] = useState<TimeMode>('day');
-  const [fastMode, setFastMode] = useState(true);
+  const [fastMode, setFastMode] = useState(false);
   const [camMode, setCamMode] = useState<'tps' | 'fps' | 'top'>('tps');
   const [pointerLocked, setPointerLocked] = useState(false);
   const [inCar, setInCar] = useState(false);
@@ -545,8 +429,11 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
     }
 
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.setPixelRatio(isFast ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
-    renderer.shadowMap.enabled = false;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    renderer.setPixelRatio(isFast ? 1 : Math.min(window.devicePixelRatio || 1, 1.75));
+    renderer.shadowMap.enabled = !isFast;
+    if (!isFast) renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     let viewportW = container.clientWidth || window.innerWidth;
     let viewportH = Math.max(1, container.clientHeight || window.innerHeight);
@@ -554,51 +441,75 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
+    const pbrTex = createWorldPbrTextures(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#7dd3fc');
-    scene.fog = new THREE.FogExp2('#bae6fd', 0.0042);
+    scene.background = new THREE.Color('#68b7f5');
+    scene.fog = new THREE.FogExp2('#b6e0fc', 0.0038);
+
+    const pmremGen = new THREE.PMREMGenerator(renderer);
+    const envTex = pmremGen.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = envTex;
+    pmremGen.dispose();
 
     const camera = new THREE.PerspectiveCamera(48, viewportW / viewportH, 0.2, 560);
     camera.position.set(0, 12.5, 22);
 
-    const hemi = new THREE.HemisphereLight('#e0f2fe', '#4ade80', 1.15);
+    const hemi = new THREE.HemisphereLight('#e0f2fe', '#3a7a42', 0.92);
     scene.add(hemi);
-    const sunLight = new THREE.DirectionalLight('#fff7ed', 1.35);
-    sunLight.position.set(22, 34, 18);
+    const sunLight = new THREE.DirectionalLight('#fff6e0', 1.85);
+    sunLight.position.set(28, 42, 22);
+    sunLight.castShadow = !isFast;
+    if (sunLight.castShadow) {
+      sunLight.shadow.mapSize.set(1024, 1024);
+      sunLight.shadow.camera.near = 6;
+      sunLight.shadow.camera.far = 110;
+      sunLight.shadow.camera.left = -38;
+      sunLight.shadow.camera.right = 38;
+      sunLight.shadow.camera.top = 38;
+      sunLight.shadow.camera.bottom = -38;
+      sunLight.shadow.bias = -0.0005;
+    }
     scene.add(sunLight);
+    const rimLight = new THREE.DirectionalLight('#93c5fd', 0.45);
+    rimLight.position.set(-24, 16, -24);
+    scene.add(rimLight);
 
     // Sky Sun & Moon orbs + twinkling night stars
     const sunOrb = new THREE.Mesh(
-      new THREE.SphereGeometry(3.2, 14, 12),
-      new THREE.MeshBasicMaterial({ color: '#fde047' })
+      new THREE.SphereGeometry(3.4, 18, 16),
+      new THREE.MeshBasicMaterial({ color: '#fef08a' })
     );
-    sunOrb.position.set(36, 38, -55);
+    sunOrb.position.set(40, 42, -62);
     scene.add(sunOrb);
 
     const moonOrb = new THREE.Mesh(
-      new THREE.SphereGeometry(2.4, 14, 12),
+      new THREE.SphereGeometry(2.6, 18, 16),
       new THREE.MeshBasicMaterial({ color: '#e2e8f0' })
     );
-    moonOrb.position.set(-36, -30, -55);
+    moonOrb.position.set(-36, -30, -58);
     scene.add(moonOrb);
 
-    const starPositions = new Float32Array(120 * 3);
-    for (let i = 0; i < 120; i += 1) {
-      starPositions[i * 3] = (Math.random() - 0.5) * 220;
-      starPositions[i * 3 + 1] = 24 + Math.random() * 65;
-      starPositions[i * 3 + 2] = (Math.random() - 0.5) * 220;
+    const starPositions = new Float32Array(180 * 3);
+    for (let i = 0; i < 180; i += 1) {
+      starPositions[i * 3] = (Math.random() - 0.5) * 260;
+      starPositions[i * 3 + 1] = 28 + Math.random() * 75;
+      starPositions[i * 3 + 2] = (Math.random() - 0.5) * 260;
     }
     const starGeo = new THREE.BufferGeometry();
     starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
-    const starMat = new THREE.PointsMaterial({ color: '#ffffff', size: 0.9, transparent: true, opacity: 0 });
+    const starMat = new THREE.PointsMaterial({ color: '#ffffff', size: 1.0, transparent: true, opacity: 0 });
     const stars = new THREE.Points(starGeo, starMat);
     scene.add(stars);
 
-    // Surrounding Animated OCEAN (Deniz)!
-    const oceanGeo = new THREE.PlaneGeometry(660, 660, 24, 24);
-    const oceanMat = new THREE.MeshLambertMaterial({
+    // Surrounding PBR Shimmering Ocean with Caustics!
+    const oceanGeo = new THREE.PlaneGeometry(680, 680, 28, 28);
+    const oceanMat = new THREE.MeshStandardMaterial({
       color: '#0284c7',
-      emissive: '#0369a1',
+      map: pbrTex.waterCaustics,
+      roughness: 0.14,
+      metalness: 0.35,
+      emissive: '#075985',
       emissiveIntensity: 0.25,
       transparent: true,
       opacity: 0.92,
@@ -608,70 +519,128 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
     ocean.position.y = -0.85;
     scene.add(ocean);
 
-    // Sandy beach ring around main island
+    // Warm golden sandy beach ring around main island
     const beach = new THREE.Mesh(
-      new THREE.CylinderGeometry(ISLAND_RADIUS + 4.5, ISLAND_RADIUS + 7.5, 1.35, 36),
-      new THREE.MeshLambertMaterial({ color: '#fde68a' })
+      new THREE.CylinderGeometry(ISLAND_RADIUS + 4.8, ISLAND_RADIUS + 8.5, 1.4, 48),
+      new THREE.MeshStandardMaterial({ color: '#f3d48b', roughness: 0.92, metalness: 0.0 })
     );
-    beach.position.y = -0.68;
+    beach.position.y = -0.7;
+    beach.receiveShadow = true;
     scene.add(beach);
 
-    // Main meadow island
-    const groundTex = createGroundTexture('#4ade80', '#22c55e', 1);
-    const groundMat = new THREE.MeshLambertMaterial({ color: '#ffffff', map: groundTex });
-    const ground = new THREE.Mesh(new THREE.CircleGeometry(ISLAND_RADIUS, 40), groundMat);
+    // Main PBR Lush Meadow Island with blade albedo & bump!
+    const groundMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      map: pbrTex.grassAlbedo,
+      bumpMap: pbrTex.grassBump,
+      bumpScale: 0.08,
+      roughness: 0.88,
+      metalness: 0.02,
+    });
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(ISLAND_RADIUS, 48), groundMat);
     ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
     scene.add(ground);
 
-    // Wooden Beach Pier + Bobbing Sailboat on the South Ocean!
-    const woodMat = new THREE.MeshLambertMaterial({ color: '#92400e' });
-    const pier = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.3, 12), woodMat);
-    pier.position.set(0, 0.12, ISLAND_RADIUS + 3);
+    // Ornate Central Marble Plaza + Fountain!
+    const plaza = new THREE.Mesh(
+      new THREE.CylinderGeometry(5.6, 5.9, 0.08, 32),
+      new THREE.MeshStandardMaterial({ color: '#cbd5e1', map: pbrTex.cobblestone, roughness: 0.72, metalness: 0.04 })
+    );
+    plaza.position.set(0, 0.04, 1);
+    plaza.receiveShadow = true;
+    scene.add(plaza);
+    const fountain = buildPlazaFountain3D(pbrTex);
+    fountain.group.position.set(0, 0.05, 1);
+    scene.add(fountain.group);
+
+    // Wooden Plank Pier with Support Pilings + Detailed Sailboat
+    const woodDeckMat = new THREE.MeshStandardMaterial({ color: '#9a6842', map: pbrTex.woodDeck, roughness: 0.78 });
+    const postMat = new THREE.MeshStandardMaterial({ color: '#4b2e1e', map: pbrTex.bark, roughness: 0.88 });
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.28, 13), woodDeckMat);
+    pier.position.set(0, 0.14, ISLAND_RADIUS + 3.2);
+    pier.receiveShadow = true;
+    pier.castShadow = true;
     scene.add(pier);
-
-    const boat = new THREE.Group();
-    const hull = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.85, 6.2), new THREE.MeshLambertMaterial({ color: '#b91c1c' }));
-    hull.position.y = 0.2;
-    boat.add(hull);
-    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 4.4, 6), woodMat);
-    mast.position.set(0, 2.5, 0);
-    boat.add(mast);
-    const sail = new THREE.Mesh(new THREE.ConeGeometry(2.0, 3.6, 3), new THREE.MeshLambertMaterial({ color: '#f8fafc' }));
-    sail.position.set(0.3, 2.7, 0.5);
-    sail.scale.set(0.15, 1, 1);
-    boat.add(sail);
-    boat.position.set(10, -0.5, ISLAND_RADIUS + 11);
-    scene.add(boat);
-
-    // Central Cross Roads + Streetlamps (glow at night!)
-    const roadMat = new THREE.MeshLambertMaterial({ color: '#475569' });
-    const roadEW = new THREE.Mesh(new THREE.BoxGeometry(ISLAND_RADIUS * 1.8, 0.06, 5.2), roadMat);
-    roadEW.position.set(0, 0.03, 1);
-    scene.add(roadEW);
-    const roadNS = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.06, ISLAND_RADIUS * 1.8), roadMat);
-    roadNS.position.set(0, 0.03, 1);
-    scene.add(roadNS);
-
-    const lampGlowMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
-    const poleMat = new THREE.MeshLambertMaterial({ color: '#1e293b' });
-    const lampCoords: [number, number][] = [
-      [-6, 4], [6, 4], [-6, -2], [6, -2], [-18, 4], [18, 4], [3.5, 16], [-3.5, 16],
-    ];
-    for (const [lx, lz] of lampCoords) {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 3.6, 6), poleMat);
-      pole.position.set(lx, 1.8, lz);
-      scene.add(pole);
-      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 8), lampGlowMat);
-      bulb.position.set(lx, 3.7, lz);
-      scene.add(bulb);
+    for (const px of [-2.0, 2.0]) {
+      for (const pz of [ISLAND_RADIUS - 1, ISLAND_RADIUS + 4, ISLAND_RADIUS + 9]) {
+        const piling = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 1.8, 10), postMat);
+        piling.position.set(px, -0.1, pz);
+        scene.add(piling);
+      }
     }
 
-    // Track glowing building window materials so they dim softly during daytime & blaze bright at night
-    const windowMats: THREE.MeshBasicMaterial[] = [];
+    const boat = new THREE.Group();
+    const hull = new THREE.Mesh(
+      new THREE.BoxGeometry(3.2, 0.9, 6.4),
+      new THREE.MeshPhysicalMaterial({ color: '#b91c1c', roughness: 0.28, metalness: 0.2, clearcoat: 0.8 })
+    );
+    hull.position.y = 0.22;
+    boat.add(hull);
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.14, 5.8), woodDeckMat);
+    deck.position.y = 0.68;
+    boat.add(deck);
+    const cabinBoat = new THREE.Mesh(
+      new THREE.BoxGeometry(1.9, 0.8, 2.0),
+      new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.35 })
+    );
+    cabinBoat.position.set(0, 1.05, -0.6);
+    boat.add(cabinBoat);
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.13, 5.2, 10), postMat);
+    mast.position.set(0, 3.0, 0.4);
+    boat.add(mast);
+    const sail = new THREE.Mesh(
+      new THREE.ConeGeometry(2.2, 4.0, 3),
+      new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.72, side: THREE.DoubleSide })
+    );
+    sail.position.set(0.35, 3.2, 0.8);
+    sail.scale.set(0.12, 1, 1);
+    boat.add(sail);
+    boat.position.set(10.5, -0.45, ISLAND_RADIUS + 11.5);
+    scene.add(boat);
 
-    // Build ALL 6 Enterable Core Buildings
+    // PBR Textured Asphalt Cross Roads + Wrought-Iron Streetlamps!
+    const roadMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      map: pbrTex.asphalt,
+      roughness: 0.84,
+      metalness: 0.05,
+    });
+    const roadEW = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.06, ISLAND_RADIUS * 1.82), roadMat);
+    roadEW.rotation.y = Math.PI / 2;
+    roadEW.position.set(0, 0.03, 1);
+    roadEW.receiveShadow = true;
+    scene.add(roadEW);
+    const roadNS = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.06, ISLAND_RADIUS * 1.82), roadMat);
+    roadNS.position.set(0, 0.03, 1);
+    roadNS.receiveShadow = true;
+    scene.add(roadNS);
+
+    const lampGlowMat = new THREE.MeshStandardMaterial({
+      color: '#fef08a',
+      emissive: '#fbbf24',
+      emissiveIntensity: 1.4,
+      roughness: 0.2,
+    });
+    const lampCoords: [number, number][] = [
+      [-6.5, 4.5], [6.5, 4.5], [-6.5, -2.5], [6.5, -2.5], [-18, 4.5], [18, 4.5], [3.8, 16], [-3.8, 16],
+    ];
+    for (const [lx, lz] of lampCoords) {
+      const lamp = buildStreetLamp3D(lampGlowMat);
+      lamp.position.set(lx, 0, lz);
+      scene.add(lamp);
+    }
+
+    // Track glowing building window materials so they adapt to Day / Sunset / Night!
+    const windowMats: THREE.MeshStandardMaterial[] = [];
+
+    // Build ALL 6 Brand-New Detailed Enterable Core Buildings!
     for (const b of buildings) {
-      const mesh = buildEnterableHouseMesh(b.w, b.h, b.d, b.wallColor, b.roofColor, windowMats);
+      const mesh = buildDetailedHouse3D(b.w, b.h, b.d, b.wallColor, b.roofColor, windowMats, pbrTex, {
+        hasChimney: b.kind !== 'yonetici',
+        hasAwning: b.kind === 'moda' || b.kind === 'galeri',
+        awningColor: b.roofColor,
+      });
       mesh.position.set(b.x, 0, b.z);
       scene.add(mesh);
     }
@@ -691,56 +660,40 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
       const dist = getDistrictDef(idx);
       if (idx >= 2) {
         const pad = new THREE.Mesh(
-          new THREE.CylinderGeometry(16, 18.5, 1.35, 24),
-          new THREE.MeshLambertMaterial({ color: dist.groundHex })
+          new THREE.CylinderGeometry(16, 18.8, 1.35, 32),
+          new THREE.MeshStandardMaterial({
+            color: dist.groundHex,
+            map: pbrTex.grassAlbedo,
+            roughness: 0.88,
+          })
         );
         pad.position.set(dist.centerX, -0.65, dist.centerZ);
+        pad.receiveShadow = true;
         scene.add(pad);
 
         // Connecting road bridge from main island!
         const dx = dist.centerX;
         const dz = dist.centerZ;
         const len = Math.hypot(dx, dz);
-        const bridge = new THREE.Mesh(
-          new THREE.BoxGeometry(4.4, 0.25, len),
-          roadMat
-        );
+        const bridge = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.25, len), roadMat);
         bridge.position.set(dx / 2, 0.08, dz / 2);
         bridge.rotation.y = Math.atan2(dx, dz);
+        bridge.receiveShadow = true;
         scene.add(bridge);
 
-        // Extra city houses in each unlocked district!
-        const h1 = buildEnterableHouseMesh(4.6, 3.6, 4.4, '#f8fafc', dist.themeColor, windowMats);
+        // Detailed villas in each unlocked district!
+        const h1 = buildDetailedHouse3D(4.6, 3.6, 4.4, '#f8fafc', dist.themeColor, windowMats, pbrTex);
         h1.position.set(dist.centerX - 6, 0, dist.centerZ - 4);
         scene.add(h1);
-        const h2 = buildEnterableHouseMesh(4.2, 4.8, 4.2, '#e2e8f0', dist.accentHex, windowMats);
+        const h2 = buildDetailedHouse3D(4.2, 4.8, 4.2, '#f1f5f9', dist.accentHex, windowMats, pbrTex, {
+          hasAwning: true,
+        });
         h2.position.set(dist.centerX + 6, 0, dist.centerZ - 5);
         scene.add(h2);
       }
 
-      // Roaming Math Monster in each unlocked district!
-      const mg = new THREE.Group();
-      const body = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(0.95, 0),
-        new THREE.MeshLambertMaterial({ color: dist.monsterColor })
-      );
-      body.position.y = 1.05;
-      mg.add(body);
-      const eyeMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
-      const pupilMat = new THREE.MeshBasicMaterial({ color: '#0f172a' });
-      const eL = new THREE.Mesh(new THREE.SphereGeometry(0.18, 6, 6), eyeMat);
-      eL.position.set(-0.32, 1.25, 0.78);
-      mg.add(eL);
-      const eR = eL.clone();
-      eR.position.x = 0.32;
-      mg.add(eR);
-      const pL = new THREE.Mesh(new THREE.SphereGeometry(0.09, 6, 6), pupilMat);
-      pL.position.set(-0.32, 1.25, 0.92);
-      mg.add(pL);
-      const pR = pL.clone();
-      pR.position.x = 0.32;
-      mg.add(pR);
-
+      // Upgraded Armored Elemental Guardian Monster!
+      const mg = buildGuardianMonster3D(dist.monsterColor);
       const mx = idx === 1 ? 8.5 : dist.centerX;
       const mz = idx === 1 ? 15.5 : dist.centerZ + 4;
       mg.position.set(mx, 0, mz);
@@ -755,40 +708,34 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
       });
     }
 
-    // Perimeter trees
-    const trunkMat = new THREE.MeshLambertMaterial({ color: '#78350f' });
-    const leafMat1 = new THREE.MeshLambertMaterial({ color: '#16a34a' });
-    const leafMat2 = new THREE.MeshLambertMaterial({ color: '#22c55e' });
-    for (let i = 0; i < 16; i += 1) {
-      const a = (i / 16) * Math.PI * 2 + 0.2;
-      if (Math.abs(Math.cos(a)) < 0.22 && Math.sin(a) > 0.7) continue; // keep pier clear
-      const r = 24.5 + (i % 2) * 2.5;
-      const t = new THREE.Group();
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.32, 1.4, 6), trunkMat);
-      trunk.position.y = 0.7;
-      t.add(trunk);
-      const c1 = new THREE.Mesh(new THREE.ConeGeometry(1.3, 2.2, 6), i % 2 === 0 ? leafMat1 : leafMat2);
-      c1.position.y = 2.2;
-      t.add(c1);
-      t.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
-      scene.add(t);
+    // Lush Multi-Tier Oak & Pine Perimeter Forest!
+    for (let i = 0; i < 18; i += 1) {
+      const a = (i / 18) * Math.PI * 2 + 0.18;
+      if (Math.abs(Math.cos(a)) < 0.24 && Math.sin(a) > 0.68) continue; // keep pier clear
+      const r = 24.4 + (i % 2) * 2.6;
+      const tree = buildDetailedTree3D(i % 2 === 0 ? 'oak' : 'pine', pbrTex, i % 4);
+      tree.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+      const sc = 0.88 + (i % 3) * 0.16;
+      tree.scale.setScalar(sc);
+      tree.rotation.y = i * 1.1;
+      scene.add(tree);
     }
 
     // Clouds
     const clouds: { group: THREE.Group; speed: number }[] = [];
-    for (let i = 0; i < 5; i += 1) {
+    for (let i = 0; i < 6; i += 1) {
       const c = buildCloud3D();
-      c.position.set(-28 + i * 16, 17 + (i % 2) * 3, -18 - (i % 3) * 10);
+      c.position.set(-32 + i * 16, 18 + (i % 2) * 3.5, -20 - (i % 3) * 10);
       scene.add(c);
-      clouds.push({ group: c, speed: 0.6 + (i % 3) * 0.25 });
+      clouds.push({ group: c, speed: 0.55 + (i % 3) * 0.25 });
     }
 
     // Cute roaming bunnies, cats & dogs
     const critterSpecs: { kind: CritterKind; hex: string; x: number; z: number }[] = [
-      { kind: 'bunny', hex: '#f8fafc', x: -3, z: 12 },
-      { kind: 'bunny', hex: '#fde68a', x: 5, z: -2 },
-      { kind: 'cat', hex: '#fb923c', x: -7, z: 3 },
-      { kind: 'dog', hex: '#d97706', x: 3.5, z: 9.5 },
+      { kind: 'bunny', hex: '#f8fafc', x: -3.5, z: 12 },
+      { kind: 'bunny', hex: '#fde68a', x: 5.5, z: -2 },
+      { kind: 'cat', hex: '#fb923c', x: -7.5, z: 3.5 },
+      { kind: 'dog', hex: '#d97706', x: 3.8, z: 9.8 },
     ];
     const critters = critterSpecs.map((sp, i) => {
       const rig = buildCritter3D(sp.kind, sp.hex);
@@ -821,11 +768,11 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
       };
     });
 
-    // Placed voxel blocks
+    // Placed beveled PBR voxel blocks
     const blocksGroup = new THREE.Group();
     scene.add(blocksGroup);
     const sharedBlockGeo = new THREE.BoxGeometry(1, 1, 1);
-    const matCache = new Map<string, THREE.MeshLambertMaterial>();
+    const matCache = new Map<string, THREE.MeshStandardMaterial>();
     let blockMeshes: THREE.Mesh[] = [];
     const rebuildBlocks = () => {
       while (blocksGroup.children.length > 0) blocksGroup.remove(blocksGroup.children[0]);
@@ -833,11 +780,18 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
       for (const b of blocksRef.current) {
         let m = matCache.get(b.color);
         if (!m) {
-          m = new THREE.MeshLambertMaterial({ color: b.color });
+          m = new THREE.MeshStandardMaterial({
+            color: b.color,
+            map: pbrTex.voxelBlock,
+            roughness: 0.52,
+            metalness: b.color === '#facc15' || b.color === '#38bdf8' ? 0.38 : 0.05,
+          });
           matCache.set(b.color, m);
         }
         const mesh = new THREE.Mesh(sharedBlockGeo, m);
         mesh.position.set(b.x, b.y + 0.5, b.z);
+        mesh.castShadow = !isFast;
+        mesh.receiveShadow = true;
         mesh.userData.block = b;
         blocksGroup.add(mesh);
         blockMeshes.push(mesh);
@@ -915,8 +869,8 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
       scene.add(petRig.group);
     }
 
-    // Drivable Car Rig!
-    const carBuilt = buildCar3D(activeCar.color, activeCar.accent, activeCar.isHover, activeCar.isPolice);
+    // Sculpted PBR Drivable Car Rig!
+    const carBuilt = buildSculptedCar3D(activeCar.color, activeCar.accent, activeCar.isHover, activeCar.isPolice);
     carBuilt.group.visible = inCarRef.current;
     scene.add(carBuilt.group);
 
@@ -1133,32 +1087,44 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
       moonOrb.position.set(-Math.cos(cycleAngle) * 58, -sunHeight * 42, -55);
 
       if (isNightNow) {
-        scene.background = new THREE.Color('#0f172a');
-        scene.fog = new THREE.FogExp2('#1e293b', 0.0085);
+        scene.background = new THREE.Color('#0a1126');
+        scene.fog = new THREE.FogExp2('#15203b', 0.0072);
         hemi.color.set('#38bdf8');
-        hemi.intensity = 0.55;
-        sunLight.intensity = 0.45;
-        starMat.opacity = 0.9;
-        lampGlowMat.color.set('#fef08a');
-        carBuilt.headlightMat.color.set('#fef08a');
-        for (const wm of windowMats) wm.color.set('#fde047');
+        hemi.intensity = 0.42;
+        sunLight.intensity = 0.35;
+        starMat.opacity = 0.92;
+        lampGlowMat.emissiveIntensity = 2.4;
+        carBuilt.headlightMat.emissiveIntensity = 2.6;
+        for (const wm of windowMats) wm.emissiveIntensity = 1.6;
       } else if (isSunsetNow) {
-        scene.background = new THREE.Color('#fb923c');
-        scene.fog = new THREE.FogExp2('#fdba74', 0.0072);
+        scene.background = new THREE.Color('#f97316');
+        scene.fog = new THREE.FogExp2('#fb923c', 0.0058);
         hemi.color.set('#fed7aa');
-        hemi.intensity = 0.95;
-        sunLight.intensity = 1.1;
-        starMat.opacity = 0.18;
-        for (const wm of windowMats) wm.color.set('#fef08a');
-      } else {
-        scene.background = new THREE.Color('#7dd3fc');
-        scene.fog = new THREE.FogExp2('#bae6fd', 0.0068);
-        hemi.color.set('#e0f2fe');
-        hemi.intensity = 1.15;
+        hemi.intensity = 0.85;
         sunLight.intensity = 1.35;
+        starMat.opacity = 0.22;
+        lampGlowMat.emissiveIntensity = 1.35;
+        carBuilt.headlightMat.emissiveIntensity = 1.4;
+        for (const wm of windowMats) wm.emissiveIntensity = 0.95;
+      } else {
+        scene.background = new THREE.Color('#68b7f5');
+        scene.fog = new THREE.FogExp2('#b6e0fc', 0.0038);
+        hemi.color.set('#e0f2fe');
+        hemi.intensity = 0.92;
+        sunLight.intensity = 1.85;
         starMat.opacity = 0;
-        for (const wm of windowMats) wm.color.set('#bae6fd');
+        lampGlowMat.emissiveIntensity = 0.4;
+        carBuilt.headlightMat.emissiveIntensity = 0.5;
+        for (const wm of windowMats) wm.emissiveIntensity = 0.2;
       }
+
+      // Animated fountain water jet & scrolling ocean caustics!
+      fountain.waterJet.scale.set(
+        0.92 + Math.sin(elapsed * 9) * 0.1,
+        0.9 + Math.sin(elapsed * 12) * 0.16,
+        0.92 + Math.cos(elapsed * 9) * 0.1
+      );
+      pbrTex.waterCaustics.offset.set(elapsed * 0.015, elapsed * 0.01);
 
       // Police siren animation
       if (carBuilt.sirenRed && carBuilt.sirenBlue) {
@@ -1169,7 +1135,7 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
 
       // Ocean gentle wave bob & sailboat rock
       ocean.position.y = -0.85 + Math.sin(elapsed * 1.4) * 0.12;
-      boat.position.y = -0.5 + Math.sin(elapsed * 1.8) * 0.18;
+      boat.position.y = -0.45 + Math.sin(elapsed * 1.8) * 0.18;
       boat.rotation.z = Math.sin(elapsed * 1.2) * 0.06;
 
       // Player / Car Movement
@@ -1587,7 +1553,8 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
       renderer.domElement.removeEventListener('wheel', onWheel);
       document.removeEventListener('pointerlockchange', onPointerLockChange);
       document.removeEventListener('mousemove', onLockedMouseMove);
-      groundTex.dispose();
+      pbrTex.dispose();
+      envTex.dispose();
       sharedBlockGeo.dispose();
       partGeo.dispose();
       starGeo.dispose();

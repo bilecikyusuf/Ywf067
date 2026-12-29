@@ -1,6 +1,6 @@
 {
-  "appId": "com.sayiarenasi.matematik",
-  "appName": "Sayı Arenası",
+  "appId": "com.novaplay.launcher",
+  "appName": "NovaPlay Launcher",
   "webDir": "dist",
   "server": {
     "androidScheme": "https"

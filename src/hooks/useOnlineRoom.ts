@@ -8,7 +8,15 @@ import {
 } from '../lib/appAuth';
 import type { HairStyle, HeroGender } from '../types/rpg';
 
-export type OnlineGameType = 'sayi_kralligi' | 'serbest_dunya';
+export type OnlineGameType = 'sayi_kralligi' | 'serbest_dunya' | 'escape_room';
+
+export interface EscapeCoopState {
+  roomIdx: number;
+  solvedIds: string[];
+  inventory: string[];
+  strikes: number;
+  updatedAt?: number;
+}
 
 export interface OnlinePlayerState {
   uid: string;
@@ -89,10 +97,12 @@ interface AuthApiResponse {
 
 interface RoomStateResponse {
   roomCode?: string;
+  roomName?: string;
   isHost?: boolean;
   players?: OnlinePlayerState[];
   blocks?: OnlineBlockState[];
   messages?: OnlineChatMessage[];
+  escapeState?: EscapeCoopState;
   error?: string;
 }
 
@@ -106,6 +116,7 @@ export function useOnlineRoom(gameType: OnlineGameType, avatar: AvatarSnapshot) 
   const [players, setPlayers] = useState<OnlinePlayerState[]>([]);
   const [remoteBlocks, setRemoteBlocks] = useState<OnlineBlockState[]>([]);
   const [messages, setMessages] = useState<OnlineChatMessage[]>([]);
+  const [escapeState, setEscapeState] = useState<EscapeCoopState | null>(null);
 
   const avatarRef = useRef(avatar);
   avatarRef.current = avatar;
@@ -145,6 +156,7 @@ export function useOnlineRoom(gameType: OnlineGameType, avatar: AvatarSnapshot) 
           if (Array.isArray(res.data.players)) setPlayers(res.data.players);
           if (Array.isArray(res.data.blocks)) setRemoteBlocks(res.data.blocks);
           if (Array.isArray(res.data.messages)) setMessages(res.data.messages);
+          if (res.data.escapeState) setEscapeState(res.data.escapeState);
         } else if (res.status === 404) {
           setErrorMsg('Oda bağlantısı sonlandı.');
           setRoomCode(null);
@@ -293,7 +305,7 @@ export function useOnlineRoom(gameType: OnlineGameType, avatar: AvatarSnapshot) 
     };
   };
 
-  const createRoom = useCallback(async () => {
+  const createRoom = useCallback(async (roomName?: string) => {
     if (!user) {
       setErrorMsg('Önce giriş yapmalısın.');
       return null;
@@ -303,7 +315,7 @@ export function useOnlineRoom(gameType: OnlineGameType, avatar: AvatarSnapshot) 
     try {
       const res = await apiFetch<RoomStateResponse>('/api/rooms', {
         method: 'POST',
-        body: JSON.stringify({ gameType, ...currentPosePayload() }),
+        body: JSON.stringify({ gameType, roomName, ...currentPosePayload() }),
       });
       if (!res.ok || !res.data.roomCode) {
         setErrorMsg(res.data.error || 'Oda oluşturulamadı.');
@@ -314,6 +326,7 @@ export function useOnlineRoom(gameType: OnlineGameType, avatar: AvatarSnapshot) 
       if (Array.isArray(res.data.players)) setPlayers(res.data.players);
       if (Array.isArray(res.data.blocks)) setRemoteBlocks(res.data.blocks);
       if (Array.isArray(res.data.messages)) setMessages(res.data.messages);
+      if (res.data.escapeState) setEscapeState(res.data.escapeState);
       return res.data.roomCode;
     } catch {
       setErrorMsg('Oda oluşturulamadı. Tekrar dene.');
@@ -350,6 +363,7 @@ export function useOnlineRoom(gameType: OnlineGameType, avatar: AvatarSnapshot) 
         if (Array.isArray(res.data.players)) setPlayers(res.data.players);
         if (Array.isArray(res.data.blocks)) setRemoteBlocks(res.data.blocks);
         if (Array.isArray(res.data.messages)) setMessages(res.data.messages);
+        if (res.data.escapeState) setEscapeState(res.data.escapeState);
         return true;
       } catch {
         setErrorMsg('Odaya katılınamadı. Kodu kontrol et.');
@@ -474,6 +488,27 @@ export function useOnlineRoom(gameType: OnlineGameType, avatar: AvatarSnapshot) 
     [roomCode, user]
   );
 
+  const syncEscapeState = useCallback(
+    async (patch: { roomIdx?: number; solvedIds?: string[]; inventory?: string[]; strikes?: number; reset?: boolean }) => {
+      if (!roomCode || !user || gameType !== 'escape_room') return;
+      try {
+        const res = await apiFetch<{ ok?: boolean; escapeState?: EscapeCoopState }>(
+          `/api/rooms/${roomCode}/escape-state`,
+          {
+            method: 'POST',
+            body: JSON.stringify(patch),
+          }
+        );
+        if (res.ok && res.data.escapeState) {
+          setEscapeState(res.data.escapeState);
+        }
+      } catch {
+        // ignore transient network drop
+      }
+    },
+    [gameType, roomCode, user]
+  );
+
   const otherPlayers = players.filter((p) => p.uid !== user?.uid);
 
   return {
@@ -489,6 +524,7 @@ export function useOnlineRoom(gameType: OnlineGameType, avatar: AvatarSnapshot) 
     otherPlayers,
     remoteBlocks,
     messages,
+    escapeState,
     signIn: async () => {},
     loginAsGuest,
     loginWithPassword,
@@ -504,5 +540,6 @@ export function useOnlineRoom(gameType: OnlineGameType, avatar: AvatarSnapshot) 
     sendChatMessage,
     placeRemoteBlock,
     removeRemoteBlock,
+    syncEscapeState,
   };
 }

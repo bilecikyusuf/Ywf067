@@ -98,25 +98,43 @@ export function createGroundTexture(
   ctx.fillStyle = baseHex;
   ctx.fillRect(0, 0, size, size);
 
-  const patchCount = _useFastMaterials ? 48 : 95;
   const scale = size / 512;
+  // Soft organic soil/turf patches
+  const patchCount = _useFastMaterials ? 56 : 140;
   for (let i = 0; i < patchCount; i++) {
     const x = Math.random() * size;
     const y = Math.random() * size;
-    const r = (16 + Math.random() * 44) * scale;
-    ctx.fillStyle = i % 3 === 0 ? accentHex : baseHex;
-    ctx.globalAlpha = 0.14 + Math.random() * 0.1;
+    const r = (14 + Math.random() * 48) * scale;
+    ctx.fillStyle = i % 3 === 0 ? accentHex : i % 2 === 0 ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.06)';
+    ctx.globalAlpha = 0.16 + Math.random() * 0.14;
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
   }
-  ctx.globalAlpha = 0.08;
-  ctx.fillStyle = '#ffffff';
-  const dotCount = _useFastMaterials ? 48 : 120;
-  for (let i = 0; i < dotCount; i++) {
+  // Directional blade/grain strokes for rich surface depth
+  const strokeCount = _useFastMaterials ? 180 : 620;
+  for (let i = 0; i < strokeCount; i++) {
     const x = Math.random() * size;
     const y = Math.random() * size;
-    ctx.fillRect(x, y, 3, 3);
+    const len = (5 + Math.random() * 9) * scale;
+    ctx.globalAlpha = 0.18 + Math.random() * 0.14;
+    ctx.strokeStyle = i % 2 === 0 ? accentHex : '#ffffff';
+    ctx.lineWidth = Math.max(1, 1.4 * scale);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + (Math.random() - 0.5) * 4 * scale, y - len);
+    ctx.stroke();
+  }
+  // Subtle pebbles & tiny wildflower specks
+  const pebbleCount = _useFastMaterials ? 40 : 120;
+  for (let i = 0; i < pebbleCount; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    ctx.globalAlpha = i % 7 === 0 ? 0.28 : 0.14;
+    ctx.fillStyle = i % 7 === 0 ? '#fef3c7' : '#1f2937';
+    ctx.beginPath();
+    ctx.arc(x, y, (1.5 + Math.random() * 2.4) * scale, 0, Math.PI * 2);
+    ctx.fill();
   }
   ctx.globalAlpha = 1;
 
@@ -124,7 +142,7 @@ export function createGroundTexture(
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(5, 5);
+  tex.repeat.set(6, 6);
   tex.anisotropy = _useFastMaterials ? 1 : Math.min(8, maxAnisotropy);
   return tex;
 }
@@ -492,185 +510,292 @@ export function buildElder3D(): RiggedElder {
 }
 
 /**
- * Charming wooden shop stall + Tüccar NPC.
+ * Detailed medieval-storybook PBR shop house with shingled roof, stone plinth,
+ * hanging lanterns, display barrels, striped awning, and warm illuminated windows.
  */
 export function buildShopStall3D(accentHex: string): THREE.Group {
   const group = new THREE.Group();
-  addShadowDisc(group, 3.0, 0.32);
+  addShadowDisc(group, 3.3, 0.36);
 
-  const woodMat = makeMat('#78350f', 0.78, 0.04);
-  const creamMat = makeMat('#fef3c7', 0.82, 0.0);
-  const roofMat = makeMat(accentHex, 0.56, 0.06);
-  const goldMat = makeMat('#f59e0b', 0.22, 0.88);
-  const windowMat = new THREE.MeshBasicMaterial({ color: '#fde047' });
+  const woodMat = makeMat('#5c2d16', 0.72, 0.06);
+  const darkWoodMat = makeMat('#3a1c0d', 0.78, 0.06);
+  const stoneMat = makeMat('#64748b', 0.88, 0.08);
+  const creamMat = makeMat('#f8eed6', 0.82, 0.02);
+  const roofMat = makeMat(accentHex, 0.48, 0.12);
+  const goldMat = makeMat('#f59e0b', 0.18, 0.92, { emissive: '#b45309', emissiveIntensity: 0.16 });
+  const ironMat = makeMat('#1f2937', 0.38, 0.82);
+  const windowMat = makeMat('#fde68a', 0.18, 0.1, { emissive: '#f59e0b', emissiveIntensity: 0.72 });
 
-  // Main grand shop house body
-  const base = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.9, 3.4), creamMat);
-  base.position.set(0, 1.45, -0.2);
+  // Carved stone foundation plinth & front porch step
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(4.85, 0.42, 3.85), stoneMat);
+  plinth.position.set(0, 0.21, -0.15);
+  plinth.castShadow = true;
+  plinth.receiveShadow = true;
+  group.add(plinth);
+  const step = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.22, 0.8), stoneMat);
+  step.position.set(0, 0.11, 2.02);
+  step.receiveShadow = true;
+  group.add(step);
+
+  // Main plaster shop house body
+  const base = new THREE.Mesh(new THREE.BoxGeometry(4.5, 2.85, 3.45), creamMat);
+  base.position.set(0, 1.82, -0.2);
   base.castShadow = true;
   base.receiveShadow = true;
   group.add(base);
 
-  // Timber corner beams
-  for (const cx of [-2.18, 2.18]) {
-    for (const cz of [-1.88, 1.48]) {
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.0, 0.28), woodMat);
-      beam.position.set(cx, 1.5, cz);
+  // Half-timbered corner pillars & cross beams
+  for (const cx of [-2.22, 2.22]) {
+    for (const cz of [-1.9, 1.5]) {
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.05, 0.28), darkWoodMat);
+      beam.position.set(cx, 1.84, cz);
+      beam.castShadow = true;
       group.add(beam);
     }
   }
+  const midBeam = new THREE.Mesh(new THREE.BoxGeometry(4.72, 0.2, 3.68), darkWoodMat);
+  midBeam.position.set(0, 3.24, -0.2);
+  group.add(midBeam);
 
-  // Big Pitched Roof
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(3.85, 2.15, 4), roofMat);
+  // Layered pitched roof with eave overhang and dormer accent
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(4.15, 2.35, 4), roofMat);
   roof.rotation.y = Math.PI / 4;
-  roof.scale.set(1.06, 1, 0.88);
-  roof.position.set(0, 3.92, -0.2);
+  roof.scale.set(1.08, 1, 0.9);
+  roof.position.set(0, 4.35, -0.2);
   roof.castShadow = true;
   group.add(roof);
+  const ridgeCap = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.35, 0.5), goldMat);
+  ridgeCap.position.set(0, 5.48, -0.2);
+  group.add(ridgeCap);
 
-  // Chimney
-  const chim = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.35, 0.55), makeMat('#57534e', 0.85, 0));
-  chim.position.set(1.4, 4.15, -0.8);
+  // Stone chimney with cap
+  const chim = new THREE.Mesh(new THREE.BoxGeometry(0.62, 1.65, 0.62), stoneMat);
+  chim.position.set(1.45, 4.45, -0.82);
+  chim.castShadow = true;
   group.add(chim);
+  const chimCap = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.14, 0.8), darkWoodMat);
+  chimCap.position.set(1.45, 5.32, -0.82);
+  group.add(chimCap);
 
-  // Arch Doorway + Entrance Carpet
-  const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.95, 0.22), woodMat);
-  doorFrame.position.set(0, 0.98, 1.52);
+  // Arch doorway with handle & carpet
+  const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(1.48, 2.02, 0.24), darkWoodMat);
+  doorFrame.position.set(0, 1.38, 1.54);
   group.add(doorFrame);
-  const doorInner = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.75, 0.24), makeMat('#451a03', 0.8, 0));
-  doorInner.position.set(0, 0.88, 1.54);
+  const doorInner = new THREE.Mesh(new THREE.BoxGeometry(1.16, 1.82, 0.26), woodMat);
+  doorInner.position.set(0, 1.28, 1.56);
   group.add(doorInner);
-  const mat = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.08, 0.95), makeMat('#dc2626', 0.75, 0));
-  mat.position.set(0, 0.04, 2.05);
-  group.add(mat);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 10), goldMat);
+  knob.position.set(0.38, 1.25, 1.72);
+  group.add(knob);
+  const carpet = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.06, 0.9), makeMat('#b91c1c', 0.85, 0));
+  carpet.position.set(0, 0.05, 2.5);
+  carpet.receiveShadow = true;
+  group.add(carpet);
 
-  // Warm Glowing Display Windows on both sides of door
-  for (const wx of [-1.42, 1.42]) {
-    const winFrame = new THREE.Mesh(new THREE.BoxGeometry(1.05, 1.05, 0.16), woodMat);
-    winFrame.position.set(wx, 1.65, 1.52);
+  // Mullioned warm display windows with planter boxes
+  for (const wx of [-1.45, 1.45]) {
+    const winFrame = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.12, 0.18), darkWoodMat);
+    winFrame.position.set(wx, 1.98, 1.54);
     group.add(winFrame);
-    const glass = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.84, 0.18), windowMat);
-    glass.position.set(wx, 1.65, 1.53);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.88, 0.2), windowMat);
+    glass.position.set(wx, 1.98, 1.55);
     group.add(glass);
+    const mullionV = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.9, 0.22), darkWoodMat);
+    mullionV.position.set(wx, 1.98, 1.56);
+    group.add(mullionV);
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.14, 0.3), stoneMat);
+    sill.position.set(wx, 1.38, 1.62);
+    group.add(sill);
   }
 
-  // Hanging Golden Shop Emblem Sign above door
-  const signBoard = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.52, 0.14), goldMat);
-  signBoard.position.set(0, 2.52, 1.68);
+  // Hanging golden emblem sign + glowing side lanterns
+  const signBoard = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.52, 0.16), goldMat);
+  signBoard.position.set(0, 2.9, 1.74);
   group.add(signBoard);
+  for (const lx of [-0.92, 0.92]) {
+    const lampCap = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.14, 6), ironMat);
+    lampCap.position.set(lx, 2.24, 1.88);
+    group.add(lampCap);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), windowMat);
+    bulb.position.set(lx, 2.1, 1.88);
+    group.add(bulb);
+  }
 
   // Striped porch awning
-  const awning = new THREE.Mesh(new THREE.BoxGeometry(4.55, 0.18, 0.95), roofMat);
-  awning.position.set(0, 2.22, 1.88);
-  awning.rotation.x = 0.26;
-  group.add(awning);
+  for (let s = 0; s < 5; s++) {
+    const stripe = new THREE.Mesh(
+      new THREE.BoxGeometry(0.92, 0.18, 1.0),
+      s % 2 === 0 ? roofMat : creamMat
+    );
+    stripe.position.set(-1.84 + s * 0.92, 2.55, 1.92);
+    stripe.rotation.x = 0.28;
+    stripe.castShadow = true;
+    group.add(stripe);
+  }
+
+  // Wooden trade barrels by the side wall
+  for (const [bx, bz] of [[-2.0, 2.02], [2.05, 1.96]]) {
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.3, 0.72, 12), woodMat);
+    barrel.position.set(bx, 0.36, bz);
+    barrel.castShadow = true;
+    group.add(barrel);
+    const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.29, 0.025, 6, 12), ironMat);
+    hoop.rotation.x = Math.PI / 2;
+    hoop.position.set(bx, 0.56, bz);
+    group.add(hoop);
+  }
 
   return group;
 }
 
 /**
- * Cozy storybook cottage for Bilge Dede.
+ * Detailed storybook cottage for Bilge Dede with timber frame, stone plinth,
+ * glowing arched windows, wooden porch, and lantern.
  */
 export function buildCottage3D(roofHex: string): THREE.Group {
   const group = new THREE.Group();
-  addShadowDisc(group, 2.9, 0.28);
+  addShadowDisc(group, 3.1, 0.32);
 
-  const wallMat = makeMat('#fef3c7', 0.85, 0.02);
-  const stoneMat = makeMat('#94a3b8', 0.9, 0.04);
-  const roofMat = makeMat(roofHex, 0.58, 0.08);
-  const woodMat = makeMat('#78350f', 0.75, 0.05);
-  const winMat = makeMat('#7dd3fc', 0.2, 0.3, { emissive: '#38bdf8', emissiveIntensity: 0.25 });
+  const wallMat = makeMat('#f8eed6', 0.85, 0.02);
+  const stoneMat = makeMat('#64748b', 0.9, 0.06);
+  const roofMat = makeMat(roofHex, 0.48, 0.12);
+  const woodMat = makeMat('#5c2d16', 0.74, 0.05);
+  const ironMat = makeMat('#1f2937', 0.4, 0.8);
+  const winMat = makeMat('#7dd3fc', 0.18, 0.2, { emissive: '#38bdf8', emissiveIntensity: 0.6 });
 
   // Stone foundation
-  const base = new THREE.Mesh(new THREE.BoxGeometry(4.3, 0.45, 3.6), stoneMat);
-  base.position.y = 0.22;
+  const base = new THREE.Mesh(new THREE.BoxGeometry(4.45, 0.5, 3.8), stoneMat);
+  base.position.y = 0.25;
+  base.castShadow = true;
   base.receiveShadow = true;
   group.add(base);
 
-  // Walls
-  const wall = new THREE.Mesh(new THREE.BoxGeometry(3.9, 2.4, 3.2), wallMat);
-  wall.position.y = 1.62;
+  // Walls & half-timbered corner beams
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(4.0, 2.45, 3.3), wallMat);
+  wall.position.y = 1.7;
   wall.castShadow = true;
   wall.receiveShadow = true;
   group.add(wall);
+  for (const cx of [-1.98, 1.98]) {
+    for (const cz of [-1.62, 1.62]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.58, 0.24), woodMat);
+      post.position.set(cx, 1.72, cz);
+      group.add(post);
+    }
+  }
 
-  // Pitched pyramid roof
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(3.4, 2.25, 4), roofMat);
+  // Overhanging pitched roof
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(3.65, 2.4, 4), roofMat);
   roof.rotation.y = Math.PI / 4;
-  roof.position.y = 3.88;
+  roof.position.y = 4.02;
   roof.castShadow = true;
   group.add(roof);
 
-  // Chimney
-  const chim = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.35, 0.65), stoneMat);
-  chim.position.set(1.05, 4.1, -0.5);
+  // Chimney with rim
+  const chim = new THREE.Mesh(new THREE.BoxGeometry(0.68, 1.5, 0.68), stoneMat);
+  chim.position.set(1.12, 4.25, -0.5);
   chim.castShadow = true;
   group.add(chim);
+  const chimTop = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.14, 0.84), woodMat);
+  chimTop.position.set(1.12, 5.04, -0.5);
+  group.add(chimTop);
 
-  // Door
-  const door = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.38, 0.14), woodMat);
-  door.position.set(0, 1.12, 1.62);
+  // Door + frame + small porch roof
+  const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(1.06, 1.55, 0.18), woodMat);
+  doorFrame.position.set(0, 1.24, 1.66);
+  group.add(doorFrame);
+  const door = new THREE.Mesh(new THREE.BoxGeometry(0.84, 1.38, 0.2), makeMat('#3a1c0d', 0.78, 0.06));
+  door.position.set(0, 1.16, 1.68);
   group.add(door);
+  const porchAwning = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.14, 0.72), roofMat);
+  porchAwning.position.set(0, 2.1, 1.98);
+  porchAwning.rotation.x = 0.25;
+  group.add(porchAwning);
 
-  // Glowing windows
-  for (const wx of [-1.15, 1.15]) {
-    const win = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.75, 0.14), winMat);
-    win.position.set(wx, 1.68, 1.62);
+  // Glowing mullioned windows + iron lantern
+  for (const wx of [-1.2, 1.2]) {
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.88, 0.16), woodMat);
+    frame.position.set(wx, 1.82, 1.66);
+    group.add(frame);
+    const win = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.68, 0.18), winMat);
+    win.position.set(wx, 1.82, 1.67);
     group.add(win);
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.7, 0.2), woodMat);
+    bar.position.set(wx, 1.82, 1.69);
+    group.add(bar);
   }
+  const lantern = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.22, 6), ironMat);
+  lantern.position.set(0.65, 1.9, 1.95);
+  group.add(lantern);
 
   return group;
 }
 
 /**
- * Glowing swirling 3D World Portal arch connecting all 15 worlds.
+ * Upgraded swirling 3D World Portal arch with double carved stone + glowing rune rings
+ * and orbiting crystals.
  */
 export function buildPortal3D(portalHex: string): RiggedPortal {
   const group = new THREE.Group();
-  addShadowDisc(group, 2.2, 0.36);
+  addShadowDisc(group, 2.5, 0.4);
 
-  const stoneMat = makeMat('#64748b', 0.85, 0.15);
-  const energyMat = makeMat(portalHex, 0.2, 0.65, {
+  const stoneMat = makeMat('#475569', 0.78, 0.18);
+  const goldMat = makeMat('#f59e0b', 0.22, 0.88);
+  const energyMat = makeMat(portalHex, 0.12, 0.72, {
     emissive: portalHex,
-    emissiveIntensity: 0.75,
+    emissiveIntensity: 0.9,
   });
 
-  // Pedestal base
-  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.35, 0.36, 18), stoneMat);
-  plinth.position.y = 0.18;
-  plinth.receiveShadow = true;
-  group.add(plinth);
+  // Two-tier carved dais pedestal
+  const base1 = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.55, 0.28, 24), stoneMat);
+  base1.position.y = 0.14;
+  base1.receiveShadow = true;
+  group.add(base1);
+  const base2 = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 2.05, 0.18, 24), goldMat);
+  base2.position.y = 0.36;
+  group.add(base2);
+
+  // Side carved guardian pillars
+  for (const sx of [-1.95, 1.95]) {
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.42, 3.6, 0.56), stoneMat);
+    pillar.position.set(sx, 1.95, 0);
+    pillar.castShadow = true;
+    group.add(pillar);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.24, 0.72), goldMat);
+    cap.position.set(sx, 3.78, 0);
+    group.add(cap);
+  }
 
   // Outer carved arch ring
-  const outerRing = new THREE.Mesh(new THREE.TorusGeometry(1.85, 0.24, 12, 28), stoneMat);
-  outerRing.position.y = 2.15;
+  const outerRing = new THREE.Mesh(new THREE.TorusGeometry(1.92, 0.26, 14, 36), stoneMat);
+  outerRing.position.y = 2.28;
   outerRing.castShadow = true;
   group.add(outerRing);
 
   // Rotating luminous rune ring
-  const innerRing = new THREE.Mesh(new THREE.TorusGeometry(1.56, 0.09, 10, 28), energyMat);
-  innerRing.position.y = 2.15;
+  const innerRing = new THREE.Mesh(new THREE.TorusGeometry(1.6, 0.1, 12, 36), energyMat);
+  innerRing.position.y = 2.28;
   group.add(innerRing);
 
   // Swirling inner vortex disc
   const vortex = new THREE.Mesh(
-    new THREE.CircleGeometry(1.48, 28),
+    new THREE.CircleGeometry(1.52, 32),
     new THREE.MeshBasicMaterial({
       color: portalHex,
       transparent: true,
-      opacity: 0.52,
+      opacity: 0.58,
       side: THREE.DoubleSide,
     })
   );
-  vortex.position.y = 2.15;
+  vortex.position.y = 2.28;
   group.add(vortex);
 
   // Orbiting crystals around arch
   const gems: THREE.Mesh[] = [];
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2;
-    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), energyMat);
-    gem.position.set(Math.cos(a) * 1.9, 2.15 + Math.sin(a) * 1.9, 0.22);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.19, 0), energyMat);
+    gem.position.set(Math.cos(a) * 1.98, 2.28 + Math.sin(a) * 1.98, 0.26);
     group.add(gem);
     gems.push(gem);
   }
