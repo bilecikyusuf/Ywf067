@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CheckCircle2, XCircle, Flame, Clock } from 'lucide-react';
+import { CheckCircle2, XCircle, Flame, Clock, Snowflake } from 'lucide-react';
 import type {
   Difficulty,
   GameResult,
@@ -12,6 +12,7 @@ import type {
 import { generateGradeQuestion } from '../utils/allGradesGenerator';
 import {
   playCorrectSound,
+  playIceSpellSound,
   playTickSound,
   playVictorySound,
   playWrongSound,
@@ -42,8 +43,22 @@ export function SoloArena({ grade, topic, selectedUnits, difficulty, settings, i
   const [feedback, setFeedback] = useState<{ type: 'correct' | 'wrong'; text: string; id: number } | null>(null);
   const [shake, setShake] = useState(false);
   const [qTimer, setQTimer] = useState<number>(settings.questionTimerSec);
+  const [freezeUsed, setFreezeUsed] = useState(false);
+  const [freezeFlash, setFreezeFlash] = useState(false);
   const finishedRef = useRef(false);
   const feedbackSeq = useRef(0);
+
+  const handleTimeFreeze = useCallback(() => {
+    if (freezeUsed || isPaused || finishedRef.current) return;
+    setFreezeUsed(true);
+    setFreezeFlash(true);
+    setTimeLeft((t) => t + 5);
+    if (settings.questionTimerSec > 0) {
+      setQTimer((t) => t + 5);
+    }
+    playIceSpellSound(settings.soundEnabled);
+    window.setTimeout(() => setFreezeFlash(false), 900);
+  }, [freezeUsed, isPaused, settings.questionTimerSec, settings.soundEnabled]);
 
   useEffect(() => {
     setQTimer(settings.questionTimerSec);
@@ -214,9 +229,29 @@ export function SoloArena({ grade, topic, selectedUnits, difficulty, settings, i
             </div>
           </div>
 
-          <div className={`flex items-center gap-2 font-mono text-2xl sm:text-3xl font-bold tabular-nums ${timeLeft <= 10 ? 'text-red-600' : 'text-slate-900'}`}>
-            <Clock className="w-6 h-6" />
-            <span>{timeLeft} sn</span>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={handleTimeFreeze}
+              disabled={freezeUsed}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs sm:text-sm font-extrabold transition cursor-pointer ${
+                freezeUsed
+                  ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
+                  : 'bg-sky-50 hover:bg-sky-100 border-sky-300 text-sky-800 shadow-xs'
+              }`}
+              title="Maçta bir kez +5 saniye ekler"
+            >
+              <Snowflake className="w-4 h-4" />
+              <span>{freezeUsed ? 'Kullanıldı' : '+5sn Joker'}</span>
+            </button>
+            <div
+              className={`flex items-center gap-2 font-mono text-2xl sm:text-3xl font-bold tabular-nums transition-colors ${
+                freezeFlash ? 'text-sky-600' : timeLeft <= 10 ? 'text-red-600' : 'text-slate-900'
+              }`}
+            >
+              <Clock className="w-6 h-6" />
+              <span>{timeLeft} sn</span>
+            </div>
           </div>
         </div>
 

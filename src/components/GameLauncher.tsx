@@ -22,6 +22,7 @@ import {
   ExternalLink,
   Users,
   Server,
+  Dices,
 } from 'lucide-react';
 import {
   GLOBAL_PATCH_NOTES,
@@ -41,6 +42,13 @@ import {
   SystemRequirementsCard,
 } from './common/PatchNotesModal';
 import { SocialAndServersPanel } from './launcher/SocialAndServersPanel';
+import {
+  LAUNCHER_AVATARS,
+  LauncherProfilePanel,
+  loadSelectedAvatarId,
+  renderAvatarIcon,
+  saveSelectedAvatarId,
+} from './launcher/LauncherProfileWidgets';
 import novaplayIcon from '../assets/images/novaplay_app_icon_1798569335146.jpg';
 import novaplayHubBanner from '../assets/images/novaplay_hub_banner_1798569337710.jpg';
 import heroImage from '../assets/images/math_arena_hero_1797873394015.jpg';
@@ -102,7 +110,17 @@ export function GameLauncher({
   onOpenHelp,
   onToggleFullscreen,
 }: GameLauncherProps) {
-  const [selectedId, setSelectedId] = useState<'home' | 'friends' | 'servers' | LauncherGameId>('home');
+  const [selectedId, setSelectedId] = useState<'home' | 'friends' | 'servers' | 'profile' | LauncherGameId>('home');
+  const [avatarId, setAvatarId] = useState<string>(() => loadSelectedAvatarId());
+  const [launcherTheme, setLauncherTheme] = useState<'night' | 'ocean' | 'ember'>(() => {
+    try {
+      const t = window.localStorage.getItem('novaplay_theme_v1');
+      if (t === 'night' || t === 'ocean' || t === 'ember') return t;
+    } catch {
+      // ignore
+    }
+    return 'night';
+  });
   const [galleryFilter, setGalleryFilter] = useState<'all' | LauncherGameId>('all');
   const [failedImages, setFailedImages] = useState<Partial<Record<LauncherGameId, boolean>>>({});
   const [comingSoonOpen, setComingSoonOpen] = useState(false);
@@ -131,7 +149,10 @@ export function GameLauncher({
   const isHome = selectedId === 'home';
   const isFriends = selectedId === 'friends';
   const isServers = selectedId === 'servers';
+  const isProfile = selectedId === 'profile';
   const isSocialTab = isFriends || isServers;
+  const activeAvatar = LAUNCHER_AVATARS.find((a) => a.id === avatarId) ?? LAUNCHER_AVATARS[0];
+  const installedCount = Object.values(installed).filter(Boolean).length;
   const selected: LauncherGameEntry =
     LAUNCHER_GAMES.find((g) => g.id === selectedId) ?? LAUNCHER_GAMES[0];
   const isSelectedInstalled = Boolean(installed[selected.id]);
@@ -153,7 +174,7 @@ export function GameLauncher({
     };
   }, []);
 
-  const selectGame = (id: 'home' | 'friends' | 'servers' | LauncherGameId) => {
+  const selectGame = (id: 'home' | 'friends' | 'servers' | 'profile' | LauncherGameId) => {
     playTapSound(settings.soundEnabled);
     setSelectedId(id);
     if (mainScrollRef.current) {
@@ -250,18 +271,18 @@ export function GameLauncher({
       if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
         e.preventDefault();
         setSelectedId((prev) => {
-          if (prev === 'home' || prev === 'friends' || prev === 'servers') return LAUNCHER_GAMES[0].id;
+          if (prev === 'home' || prev === 'friends' || prev === 'servers' || prev === 'profile') return LAUNCHER_GAMES[0].id;
           const idx = LAUNCHER_GAMES.findIndex((g) => g.id === prev);
           return LAUNCHER_GAMES[(idx + 1) % LAUNCHER_GAMES.length].id;
         });
       } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
         e.preventDefault();
         setSelectedId((prev) => {
-          if (prev === 'home' || prev === 'friends' || prev === 'servers') return LAUNCHER_GAMES[LAUNCHER_GAMES.length - 1].id;
+          if (prev === 'home' || prev === 'friends' || prev === 'servers' || prev === 'profile') return LAUNCHER_GAMES[LAUNCHER_GAMES.length - 1].id;
           const idx = LAUNCHER_GAMES.findIndex((g) => g.id === prev);
           return LAUNCHER_GAMES[(idx - 1 + LAUNCHER_GAMES.length) % LAUNCHER_GAMES.length].id;
         });
-      } else if (e.key === 'Enter' && selectedId !== 'home' && selectedId !== 'friends' && selectedId !== 'servers') {
+      } else if (e.key === 'Enter' && selectedId !== 'home' && selectedId !== 'friends' && selectedId !== 'servers' && selectedId !== 'profile') {
         const target = LAUNCHER_GAMES.find((g) => g.id === selectedId);
         if (target) {
           e.preventDefault();
@@ -273,10 +294,23 @@ export function GameLauncher({
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
+  const themeBg =
+    launcherTheme === 'ocean'
+      ? 'bg-[#071828]'
+      : launcherTheme === 'ember'
+      ? 'bg-[#1a0d16]'
+      : 'bg-[#0b1020]';
+  const themeRail =
+    launcherTheme === 'ocean'
+      ? 'bg-[#04101c]'
+      : launcherTheme === 'ember'
+      ? 'bg-[#120810]'
+      : 'bg-[#070a15]';
+
   return (
-    <div className="h-screen flex bg-[#0b1020] text-white select-none overflow-hidden">
+    <div className={`h-screen flex ${themeBg} text-white select-none overflow-hidden transition-colors duration-300`}>
       {/* Riot Client–Style Left Vertical Game Rail */}
-      <aside className="hidden md:flex flex-col items-center gap-3 w-[74px] py-4 bg-[#070a15] border-r border-white/10 shrink-0">
+      <aside className={`hidden md:flex flex-col items-center gap-3 w-[74px] py-4 ${themeRail} border-r border-white/10 shrink-0 transition-colors duration-300`}>
         <button
           type="button"
           onClick={() => selectGame('home')}
@@ -342,6 +376,16 @@ export function GameLauncher({
         })}
 
         <div className="mt-auto flex flex-col items-center gap-2 pt-3 border-t border-white/10 w-full">
+          <button
+            type="button"
+            onClick={() => selectGame('profile')}
+            title="Profil, Avatar & Rozetler"
+            className={`w-10 h-10 rounded-xl bg-gradient-to-br ${activeAvatar.bg} border-2 flex items-center justify-center text-white cursor-pointer transition-all ${
+              isProfile ? 'border-white scale-105' : `${activeAvatar.border} opacity-90 hover:opacity-100`
+            }`}
+          >
+            {renderAvatarIcon(activeAvatar.icon, 'w-5 h-5')}
+          </button>
           <button
             type="button"
             onClick={() => selectGame('friends')}
@@ -412,6 +456,8 @@ export function GameLauncher({
             <span className="font-display text-lg sm:text-2xl font-extrabold tracking-tight text-white truncate">
               {isHome
                 ? LAUNCHER_BRAND
+                : isProfile
+                ? 'Profil & Rozetler'
                 : isFriends
                 ? 'Arkadaşlar'
                 : isServers
@@ -433,6 +479,33 @@ export function GameLauncher({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <div className="hidden sm:flex items-center gap-1 px-2 py-1 rounded-xl bg-white/6 border border-white/10" title="Başlatıcı Teması">
+              {(
+                [
+                  { id: 'night', label: 'Gece', dot: 'bg-indigo-500' },
+                  { id: 'ocean', label: 'Okyanus', dot: 'bg-cyan-400' },
+                  { id: 'ember', label: 'Alev', dot: 'bg-rose-500' },
+                ] as const
+              ).map((th) => (
+                <button
+                  key={th.id}
+                  type="button"
+                  onClick={() => {
+                    setLauncherTheme(th.id);
+                    try {
+                      window.localStorage.setItem('novaplay_theme_v1', th.id);
+                    } catch {
+                      // ignore
+                    }
+                    playTapSound(settings.soundEnabled);
+                  }}
+                  aria-label={`${th.label} teması`}
+                  className={`w-4 h-4 rounded-full ${th.dot} cursor-pointer transition-transform ${
+                    launcherTheme === th.id ? 'ring-2 ring-white scale-110' : 'opacity-60 hover:opacity-100'
+                  }`}
+                />
+              ))}
+            </div>
             <button
               type="button"
               onClick={() => {
@@ -538,7 +611,18 @@ export function GameLauncher({
           className="flex-1 overflow-y-auto px-4 sm:px-7 py-5 sm:py-7"
         >
           <main className="flex flex-col gap-6 sm:gap-8 max-w-6xl w-full mx-auto pb-8">
-            {isSocialTab ? (
+            {isProfile ? (
+              <LauncherProfilePanel
+                avatarId={avatarId}
+                onSelectAvatar={(id) => {
+                  setAvatarId(id);
+                  saveSelectedAvatarId(id);
+                  showToast('Avatarın güncellendi!');
+                }}
+                scoresCount={scoresCount}
+                installedCount={installedCount}
+              />
+            ) : isSocialTab ? (
               <SocialAndServersPanel
                 mode={isFriends ? 'friends' : 'servers'}
                 onJoinServer={(gameId, roomCode) => {
@@ -584,6 +668,23 @@ export function GameLauncher({
                       >
                         <Play className="w-4 h-4 fill-current" />
                         <span>Oyunlara Geç</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const ready = LAUNCHER_GAMES.filter((g) => g.status === 'ready');
+                          if (ready.length === 0) return;
+                          const pick = ready[Math.floor(Math.random() * ready.length)];
+                          playLaunchSound(settings.soundEnabled);
+                          showToast(`Rastgele seçim: ${pick.title}`);
+                          selectGame(pick.id);
+                          window.setTimeout(() => onLaunchGame(pick.id), 220);
+                        }}
+                        className="inline-flex items-center gap-2 px-4 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 border-b-4 border-amber-700 text-sm font-extrabold text-slate-950 cursor-pointer"
+                        title="Hazır oyunlardan birini rastgele açar"
+                      >
+                        <Dices className="w-4 h-4" />
+                        <span>Bugün Ne Oynasam?</span>
                       </button>
                       <button
                         type="button"

@@ -102,8 +102,13 @@ export function RpgBattleModal({
   const [enemyProgress, setEnemyProgress] = useState(0);
   const [lastHitCallout, setLastHitCallout] = useState<BattleLogEntry | null>(null);
   const [battleLog, setBattleLog] = useState<BattleLogEntry[]>([]);
+  const isFinalBoss = enemy.isBoss && enemy.worldId === 100;
   const [roundBanner, setRoundBanner] = useState<string | null>(
-    enemy.isBoss ? `BOSS SAVAŞI · ${enemy.name.toUpperCase()}` : 'RAUND 1 · BAŞLA!'
+    isFinalBoss
+      ? `100. DÜNYA · FİNAL BOSS · ${enemy.name.toUpperCase()}`
+      : enemy.isBoss
+      ? `BOSS SAVAŞI · ${enemy.name.toUpperCase()}`
+      : 'RAUND 1 · BAŞLA!'
   );
   const [heroHurt, setHeroHurt] = useState(false);
   const [enemyHurt, setEnemyHurt] = useState(false);
@@ -140,15 +145,21 @@ export function RpgBattleModal({
       if (musicOn && settings.soundEnabled) {
         startBossMusic(true);
       }
+      if (isFinalBoss) {
+        setScreenFlashColor('rgba(251, 191, 36, 0.45)');
+        window.setTimeout(() => setScreenFlashColor(null), 500);
+        setArenaShake(true);
+        window.setTimeout(() => setArenaShake(false), 600);
+      }
     } else {
       playRoundStartSound(settings.soundEnabled);
     }
-    const hideTimer = window.setTimeout(() => setRoundBanner(null), 1550);
+    const hideTimer = window.setTimeout(() => setRoundBanner(null), isFinalBoss ? 2500 : 1550);
     return () => {
       window.clearTimeout(hideTimer);
       stopBossMusic();
     };
-  }, [enemy.isBoss, musicOn, settings.soundEnabled]);
+  }, [enemy.isBoss, isFinalBoss, musicOn, settings.soundEnabled]);
 
   useEffect(() => {
     if (outcome !== 'playing') {
@@ -542,9 +553,17 @@ export function RpgBattleModal({
               {enemy.isBoss ? 'BOSS SAVAŞI' : 'DÜELLO'} · RAUND {roundNum}
             </span>
             {streak >= 2 && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-400 text-slate-950 text-xs font-black">
+              <span
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-black shadow ${
+                  streak >= 5
+                    ? 'bg-gradient-to-r from-amber-300 via-orange-400 to-rose-500 text-slate-950 animate-pulse'
+                    : streak >= 3
+                    ? 'bg-orange-400 text-slate-950'
+                    : 'bg-amber-400 text-slate-950'
+                }`}
+              >
                 <Flame className="w-3.5 h-3.5" />
-                {streak}× SERİ
+                {streak}× SERİ (+%{Math.min(streak - 1, 5) * 6} HASAR)
               </span>
             )}
           </div>
@@ -641,16 +660,31 @@ export function RpgBattleModal({
             />
           )}
 
+          {/* 100. Dünya Final Boss Aura Ring */}
+          {isFinalBoss && (
+            <div
+              className="pointer-events-none absolute right-6 sm:right-14 bottom-4 w-44 h-44 sm:w-56 sm:h-56 rounded-full border-4 border-amber-300/60 shadow-[0_0_60px_rgba(251,191,36,0.55)] animate-pulse"
+              aria-hidden="true"
+            />
+          )}
+
           {/* Boss / Round Intro Banner */}
           {roundBanner && (
-            <div className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 z-30 flex justify-center">
+            <div className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 z-30 flex justify-center px-3">
               <div
-                className={`animate-boss-banner px-6 py-2.5 rounded-2xl font-display text-2xl sm:text-3xl font-black tracking-wider shadow-2xl border-2 ${
-                  enemy.isBoss
-                    ? 'bg-red-700/95 border-amber-300 text-amber-200'
-                    : 'bg-slate-900/90 border-sky-300 text-white'
+                className={`animate-boss-banner px-6 py-3 rounded-2xl font-display font-black tracking-wider shadow-2xl border-2 text-center ${
+                  isFinalBoss
+                    ? 'text-xl sm:text-3xl bg-gradient-to-r from-red-900 via-amber-600 to-red-900 border-amber-200 text-amber-50 shadow-[0_0_40px_rgba(251,191,36,0.75)]'
+                    : enemy.isBoss
+                    ? 'text-2xl sm:text-3xl bg-red-700/95 border-amber-300 text-amber-200'
+                    : 'text-2xl sm:text-3xl bg-slate-900/90 border-sky-300 text-white'
                 }`}
               >
+                {isFinalBoss && (
+                  <div className="text-[10px] sm:text-xs tracking-[0.3em] text-amber-200 mb-0.5">
+                    SON SAVAŞ · EFSANEVİ MEYDAN OKUMA
+                  </div>
+                )}
                 {roundBanner}
               </div>
             </div>

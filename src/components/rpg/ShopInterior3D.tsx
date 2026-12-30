@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   ArrowLeft,
   ArrowUp,
@@ -11,6 +12,14 @@ import {
   Swords,
 } from 'lucide-react';
 import { buildHero3D, buildPet3D } from './world3d/builders';
+import { applyBoxWorldUVs } from './world3d/pbrTextures';
+import {
+  buildFramedPainting3D,
+  buildInteriorWindow3D,
+  buildPatternedRug3D,
+  buildPottedPlant3D,
+  makeInteriorFloorTextures,
+} from '../serbest/interiorModels3D';
 import { FpsCounter } from '../common/FpsCounter';
 import type { RpgHeroSave } from '../../types/rpg';
 import { playDoorSound, playJumpSound, playTapSound } from '../../utils/sound';
@@ -87,34 +96,6 @@ const SHOP_ZONES: ShopZone[] = [
     color: '#10b981',
   },
 ];
-
-function makeGrandFloorTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#a4642d';
-  ctx.fillRect(0, 0, 256, 256);
-  for (let y = 0; y < 256; y += 32) {
-    ctx.fillStyle = (y / 32) % 2 === 0 ? '#975a26' : '#ae6d35';
-    ctx.fillRect(0, y, 256, 30);
-    ctx.fillStyle = '#5c3310';
-    ctx.fillRect(0, y + 30, 256, 2);
-  }
-  ctx.strokeStyle = 'rgba(255,245,220,0.08)';
-  ctx.lineWidth = 2;
-  for (let x = 0; x < 256; x += 128) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, 256);
-    ctx.stroke();
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(6, 5);
-  return tex;
-}
 
 function disposeObj(obj: THREE.Object3D): void {
   obj.traverse((child) => {
@@ -215,128 +196,249 @@ export function ShopInterior3D({
     let vh = Math.max(1, container.clientHeight || window.innerHeight);
     renderer.setSize(vw, vh);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#1c1917');
-    scene.fog = new THREE.FogExp2('#1c1917', 0.018);
+    scene.background = new THREE.Color('#231d19');
+    scene.fog = new THREE.FogExp2('#231d19', 0.014);
+
+    // Subtle studio environment reflections for armor, brass & glass
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = envTex;
 
     const camera = new THREE.PerspectiveCamera(48, vw / vh, 0.1, 100);
     camera.position.set(0, 9.8, 15.5);
 
-    // Rich warm Guild Hall lighting
-    const hemi = new THREE.HemisphereLight('#fff7ed', '#44403c', 1.15);
+    // Rich warm Guild Hall PBR lighting
+    const hemi = new THREE.HemisphereLight('#fff7ed', '#4c3e32', 0.95);
     scene.add(hemi);
-    const centerLight = new THREE.PointLight('#fef3c7', 1.6, 36);
-    centerLight.position.set(0, H - 0.8, 0);
+    const keyDir = new THREE.DirectionalLight('#ffedd5', 1.35);
+    keyDir.position.set(5, 13, 9);
+    keyDir.castShadow = true;
+    keyDir.shadow.mapSize.set(1024, 1024);
+    keyDir.shadow.camera.near = 2;
+    keyDir.shadow.camera.far = 36;
+    keyDir.shadow.camera.left = -13;
+    keyDir.shadow.camera.right = 13;
+    keyDir.shadow.camera.top = 12;
+    keyDir.shadow.camera.bottom = -12;
+    keyDir.shadow.bias = -0.0005;
+    keyDir.shadow.normalBias = 0.025;
+    scene.add(keyDir);
+
+    const centerLight = new THREE.PointLight('#fef3c7', 16, 26, 2);
+    centerLight.position.set(0, H - 1.1, -0.5);
     scene.add(centerLight);
-    const armorLight = new THREE.PointLight('#60a5fa', 1.5, 16);
+    const armorLight = new THREE.PointLight('#60a5fa', 12, 16, 2);
     armorLight.position.set(-6.4, 3.8, -3.2);
     scene.add(armorLight);
-    const forgeLight = new THREE.PointLight('#fb923c', 1.9, 16);
+    const forgeLight = new THREE.PointLight('#fb923c', 18, 18, 2);
     forgeLight.position.set(6.4, 3.6, -3.2);
     scene.add(forgeLight);
-    const petLight = new THREE.PointLight('#34d399', 1.2, 14);
+    const petLight = new THREE.PointLight('#34d399', 10, 14, 2);
     petLight.position.set(-6.4, 3.2, 2.5);
     scene.add(petLight);
-    const potionLight = new THREE.PointLight('#c084fc', 1.6, 14);
+    const potionLight = new THREE.PointLight('#c084fc', 14, 14, 2);
     potionLight.position.set(6.4, 3.2, 2.5);
     scene.add(potionLight);
 
-    // Grand wooden floor
-    const floorTex = makeGrandFloorTexture();
+    // Grand seamless normal-mapped oak floor
+    const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    const floorPack = makeInteriorFloorTextures('wood', maxAniso);
+    floorPack.map.repeat.set(5, 4);
+    floorPack.normalMap.repeat.set(5, 4);
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(W, D),
-      new THREE.MeshLambertMaterial({ map: floorTex })
+      new THREE.MeshStandardMaterial({
+        map: floorPack.map,
+        normalMap: floorPack.normalMap,
+        normalScale: new THREE.Vector2(0.55, 0.55),
+        roughness: 0.62,
+        metalness: 0.04,
+      })
     );
     floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
     scene.add(floor);
 
-    // Walls (Back, Left, Right — front cutaway!)
-    const wallMat = new THREE.MeshLambertMaterial({ color: '#fef3c7' });
-    const beamMat = new THREE.MeshLambertMaterial({ color: '#5c3310' });
-    const backWall = new THREE.Mesh(new THREE.BoxGeometry(W, H, 0.4), wallMat);
+    // Walls (Back, Left, Right — front cutaway!) with wainscoting & trim
+    const wallMat = new THREE.MeshStandardMaterial({ color: '#f7ecd6', roughness: 0.88, metalness: 0.02 });
+    const wainscotMat = new THREE.MeshStandardMaterial({ color: '#6b3e1e', roughness: 0.72, metalness: 0.05 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: '#b47b3c', roughness: 0.58, metalness: 0.12 });
+    const beamMat = new THREE.MeshStandardMaterial({ color: '#4c2b12', roughness: 0.78, metalness: 0.04 });
+    const brassMat = new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.28, metalness: 0.82 });
+    const ironMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.42, metalness: 0.78 });
+
+    const backWallGeo = new THREE.BoxGeometry(W, H, 0.4);
+    applyBoxWorldUVs(backWallGeo, 0.5);
+    const backWall = new THREE.Mesh(backWallGeo, wallMat);
     backWall.position.set(0, H / 2, -D / 2);
+    backWall.receiveShadow = true;
     scene.add(backWall);
 
-    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, H, D), wallMat);
+    const sideWallGeo = new THREE.BoxGeometry(0.4, H, D);
+    applyBoxWorldUVs(sideWallGeo, 0.5);
+    const leftWall = new THREE.Mesh(sideWallGeo, wallMat);
     leftWall.position.set(-W / 2, H / 2, 0);
+    leftWall.receiveShadow = true;
     scene.add(leftWall);
 
-    const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, H, D), wallMat);
+    const rightWall = new THREE.Mesh(sideWallGeo.clone(), wallMat);
     rightWall.position.set(W / 2, H / 2, 0);
+    rightWall.receiveShadow = true;
     scene.add(rightWall);
 
-    // Timber beams & pillars
-    for (const px of [-W / 2 + 0.35, 0, W / 2 - 0.35]) {
-      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.6, H, 0.6), beamMat);
-      pillar.position.set(px, H / 2, -D / 2 + 0.3);
+    // Wood wainscoting panels & chair rail
+    const wainH = 1.35;
+    const backWain = new THREE.Mesh(new THREE.BoxGeometry(W - 0.1, wainH, 0.08), wainscotMat);
+    backWain.position.set(0, wainH / 2, -D / 2 + 0.22);
+    backWain.receiveShadow = true;
+    scene.add(backWain);
+    const backRail = new THREE.Mesh(new THREE.BoxGeometry(W, 0.12, 0.14), trimMat);
+    backRail.position.set(0, wainH + 0.05, -D / 2 + 0.25);
+    scene.add(backRail);
+
+    for (const sx of [-1, 1]) {
+      const sWain = new THREE.Mesh(new THREE.BoxGeometry(0.08, wainH, D - 0.1), wainscotMat);
+      sWain.position.set(sx * (W / 2 - 0.22), wainH / 2, 0);
+      sWain.receiveShadow = true;
+      scene.add(sWain);
+      const sRail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, D), trimMat);
+      sRail.position.set(sx * (W / 2 - 0.25), wainH + 0.05, 0);
+      scene.add(sRail);
+    }
+
+    // Timber pillars & ceiling rafters
+    for (const px of [-W / 2 + 0.35, -3.4, 3.4, W / 2 - 0.35]) {
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.56, H, 0.56), beamMat);
+      pillar.position.set(px, H / 2, -D / 2 + 0.32);
+      pillar.castShadow = true;
+      pillar.receiveShadow = true;
       scene.add(pillar);
     }
-    const crossBeam = new THREE.Mesh(new THREE.BoxGeometry(W, 0.5, 0.55), beamMat);
-    crossBeam.position.set(0, H - 0.25, -D / 2 + 0.35);
+    const crossBeam = new THREE.Mesh(new THREE.BoxGeometry(W, 0.48, 0.55), beamMat);
+    crossBeam.position.set(0, H - 0.24, -D / 2 + 0.35);
     scene.add(crossBeam);
 
-    // Grand Red Carpet leading from Exit Door into the Hall
-    const carpet = new THREE.Mesh(
-      new THREE.BoxGeometry(3.2, 0.06, D - 2.6),
-      new THREE.MeshLambertMaterial({ color: '#b91c1c' })
-    );
-    carpet.position.set(0, 0.03, 0.6);
-    scene.add(carpet);
-    const goldBorder = new THREE.Mesh(
-      new THREE.BoxGeometry(3.5, 0.04, D - 2.3),
-      new THREE.MeshLambertMaterial({ color: '#f59e0b' })
-    );
-    goldBorder.position.set(0, 0.02, 0.6);
-    scene.add(goldBorder);
+    for (const bz of [-4.2, 0, 4.2]) {
+      const rafter = new THREE.Mesh(new THREE.BoxGeometry(W, 0.32, 0.34), beamMat);
+      rafter.position.set(0, H - 0.16, bz);
+      rafter.castShadow = true;
+      scene.add(rafter);
+    }
+
+    // Side sunlit windows & back wall framed paintings
+    const winL = buildInteriorWindow3D(false);
+    winL.rotation.y = Math.PI / 2;
+    winL.position.set(-W / 2 + 0.24, 3.7, -0.3);
+    scene.add(winL);
+    const winR = buildInteriorWindow3D(false);
+    winR.rotation.y = -Math.PI / 2;
+    winR.position.set(W / 2 - 0.24, 3.7, -0.3);
+    scene.add(winR);
+
+    const artL = buildFramedPainting3D('sunset');
+    artL.position.set(-3.1, 3.9, -D / 2 + 0.26);
+    artL.scale.setScalar(0.85);
+    scene.add(artL);
+    const artR = buildFramedPainting3D('forest');
+    artR.position.set(3.1, 3.9, -D / 2 + 0.26);
+    artR.scale.setScalar(0.85);
+    scene.add(artR);
+
+    // Potted greenery in corners & flanking exit
+    const plantCoords: [number, number, number][] = [
+      [-8.8, 6.2, 1.1],
+      [8.8, 6.2, 1.1],
+      [-2.35, 6.1, 0.92],
+      [2.35, 6.1, 0.92],
+    ];
+    for (const [px, pz, sc] of plantCoords) {
+      const p = buildPottedPlant3D(sc);
+      p.position.set(px, 0, pz);
+      scene.add(p);
+    }
+
+    // Grand patterned red runner leading from Exit Door into the Hall
+    const runner = buildPatternedRug3D('#991b1b', '#fbbf24', 3.4, D - 2.6);
+    runner.position.set(0, 0.015, 0.6);
+    scene.add(runner);
 
     // Central Grand Shopkeeper Counter
     const centerDesk = new THREE.Mesh(
-      new THREE.BoxGeometry(4.2, 1.1, 1.3),
-      beamMat
+      new THREE.BoxGeometry(4.4, 1.08, 1.32),
+      wainscotMat
     );
-    centerDesk.position.set(0, 0.55, -5.2);
+    centerDesk.position.set(0, 0.54, -5.2);
+    centerDesk.castShadow = true;
+    centerDesk.receiveShadow = true;
     scene.add(centerDesk);
+    const counterTop = new THREE.Mesh(
+      new THREE.BoxGeometry(4.65, 0.14, 1.52),
+      trimMat
+    );
+    counterTop.position.set(0, 1.12, -5.2);
+    counterTop.castShadow = true;
+    scene.add(counterTop);
+    const skBell = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), brassMat);
+    skBell.scale.y = 0.7;
+    skBell.position.set(1.55, 1.24, -4.95);
+    scene.add(skBell);
+
     const skGroup = new THREE.Group();
-    skGroup.position.set(0, 0, -6.1);
+    skGroup.position.set(0, 0, -6.15);
     const skBody = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.42, 0.55, 1.25, 14),
-      new THREE.MeshLambertMaterial({ color: '#d97706' })
+      new THREE.CylinderGeometry(0.42, 0.55, 1.25, 16),
+      new THREE.MeshStandardMaterial({ color: '#d97706', roughness: 0.68 })
     );
     skBody.position.y = 0.85;
+    skBody.castShadow = true;
     skGroup.add(skBody);
     const skHead = new THREE.Mesh(
-      new THREE.SphereGeometry(0.46, 14, 14),
-      new THREE.MeshLambertMaterial({ color: '#fed7aa' })
+      new THREE.SphereGeometry(0.45, 16, 16),
+      new THREE.MeshStandardMaterial({ color: '#f6d2b0', roughness: 0.72 })
     );
-    skHead.position.y = 1.75;
+    skHead.position.y = 1.76;
+    skHead.castShadow = true;
     skGroup.add(skHead);
     const skHat = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.5, 0.45, 0.22, 14),
-      new THREE.MeshLambertMaterial({ color: '#b91c1c' })
+      new THREE.CylinderGeometry(0.5, 0.45, 0.24, 16),
+      new THREE.MeshStandardMaterial({ color: '#b91c1c', roughness: 0.58 })
     );
     skHat.position.y = 2.18;
     skGroup.add(skHat);
     scene.add(skGroup);
 
-    // Hanging Chandelier
+    // Hanging Brass Chandelier
     const chandelier = new THREE.Group();
-    chandelier.position.set(0, H - 1.1, -0.5);
-    const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(1.4, 0.08, 8, 24),
-      new THREE.MeshLambertMaterial({ color: '#f59e0b' })
-    );
+    chandelier.position.set(0, H - 1.15, -0.5);
+    const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.2, 8), ironMat);
+    chain.position.y = 0.6;
+    chandelier.add(chain);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.45, 0.09, 10, 32), brassMat);
     ring.rotation.x = Math.PI / 2;
     chandelier.add(ring);
     for (let i = 0; i < 6; i += 1) {
       const a = (i / 6) * Math.PI * 2;
+      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.05, 0.14, 8), brassMat);
+      cup.position.set(Math.cos(a) * 1.45, 0.08, Math.sin(a) * 1.45);
+      chandelier.add(cup);
       const bulb = new THREE.Mesh(
-        new THREE.SphereGeometry(0.16, 10, 10),
-        new THREE.MeshBasicMaterial({ color: '#fef08a' })
+        new THREE.SphereGeometry(0.15, 12, 12),
+        new THREE.MeshStandardMaterial({
+          color: '#fef9c3',
+          emissive: '#fbbf24',
+          emissiveIntensity: 1.9,
+          roughness: 0.2,
+        })
       );
-      bulb.position.set(Math.cos(a) * 1.4, 0.2, Math.sin(a) * 1.4);
+      bulb.position.set(Math.cos(a) * 1.45, 0.24, Math.sin(a) * 1.45);
       chandelier.add(bulb);
     }
     scene.add(chandelier);
@@ -344,17 +446,18 @@ export function ShopInterior3D({
     // Helper for Department Floor Rings
     const addZoneRing = (x: number, z: number, radius: number, color: string) => {
       const pad = new THREE.Mesh(
-        new THREE.CylinderGeometry(radius, radius + 0.15, 0.08, 28),
-        new THREE.MeshLambertMaterial({ color, transparent: true, opacity: 0.22 })
+        new THREE.CylinderGeometry(radius, radius + 0.15, 0.04, 32),
+        new THREE.MeshStandardMaterial({ color, transparent: true, opacity: 0.18, roughness: 0.5 })
       );
-      pad.position.set(x, 0.04, z);
+      pad.position.set(x, 0.02, z);
+      pad.receiveShadow = true;
       scene.add(pad);
       const r = new THREE.Mesh(
-        new THREE.RingGeometry(radius - 0.16, radius, 28),
+        new THREE.RingGeometry(radius - 0.14, radius, 32),
         new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide })
       );
       r.rotation.x = -Math.PI / 2;
-      r.position.set(x, 0.09, z);
+      r.position.set(x, 0.05, z);
       scene.add(r);
     };
 
@@ -364,7 +467,7 @@ export function ShopInterior3D({
     addZoneRing(-6.4, -3.2, 2.7, '#2563eb');
     const armorBanner = new THREE.Mesh(
       new THREE.BoxGeometry(2.6, 3.2, 0.12),
-      new THREE.MeshLambertMaterial({ color: '#1e40af' })
+      new THREE.MeshStandardMaterial({ color: '#1e40af', roughness: 0.78 })
     );
     armorBanner.position.set(-6.4, 4.1, -D / 2 + 0.35);
     scene.add(armorBanner);
@@ -375,38 +478,34 @@ export function ShopInterior3D({
       const mx = -8.2 + i * 1.8;
       const mz = -5.1;
       const ped = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.65, 0.72, 0.45, 16),
-        new THREE.MeshLambertMaterial({ color: '#475569' })
+        new THREE.CylinderGeometry(0.66, 0.74, 0.45, 20),
+        ironMat
       );
-      ped.position.set(mx, 0.22, mz);
+      ped.position.set(mx, 0.225, mz);
+      ped.castShadow = true;
+      ped.receiveShadow = true;
       scene.add(ped);
-      // Mannequin Torso Armor
       const chest = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.42, 0.36, 1.05, 10),
-        new THREE.MeshLambertMaterial({ color: col })
+        new THREE.CylinderGeometry(0.42, 0.36, 1.05, 16),
+        new THREE.MeshStandardMaterial({ color: col, roughness: 0.32, metalness: 0.65 })
       );
       chest.position.set(mx, 1.25, mz);
+      chest.castShadow = true;
       scene.add(chest);
-      // Shoulders
+      const accentMat = new THREE.MeshStandardMaterial({ color: crownColors[i], roughness: 0.24, metalness: 0.85 });
       for (const sx of [-0.46, 0.46]) {
-        const paul = new THREE.Mesh(
-          new THREE.SphereGeometry(0.24, 10, 10),
-          new THREE.MeshLambertMaterial({ color: crownColors[i] })
-        );
+        const paul = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 12), accentMat);
         paul.position.set(mx + sx, 1.66, mz);
+        paul.castShadow = true;
         scene.add(paul);
       }
-      // Helmet / Crown
-      const helm = new THREE.Mesh(
-        new THREE.SphereGeometry(0.32, 12, 12),
-        new THREE.MeshLambertMaterial({ color: crownColors[i] })
-      );
+      const helm = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 14), accentMat);
       helm.position.set(mx, 2.15, mz);
+      helm.castShadow = true;
       scene.add(helm);
-      // Cape behind armor
       const cape = new THREE.Mesh(
         new THREE.BoxGeometry(0.75, 1.15, 0.08),
-        new THREE.MeshLambertMaterial({ color: col })
+        new THREE.MeshStandardMaterial({ color: col, roughness: 0.85 })
       );
       cape.position.set(mx, 1.22, mz - 0.35);
       scene.add(cape);
@@ -417,24 +516,25 @@ export function ShopInterior3D({
     // ====================================================
     addZoneRing(6.4, -3.2, 2.7, '#ea580c');
     const weaponRack = new THREE.Mesh(
-      new THREE.BoxGeometry(5.2, 2.8, 0.4),
-      new THREE.MeshLambertMaterial({ color: '#451a03' })
+      new THREE.BoxGeometry(5.2, 2.8, 0.36),
+      beamMat
     );
-    weaponRack.position.set(6.4, 2.2, -D / 2 + 0.5);
+    weaponRack.position.set(6.4, 2.2, -D / 2 + 0.48);
+    weaponRack.castShadow = true;
+    weaponRack.receiveShadow = true;
     scene.add(weaponRack);
 
     // Blacksmith Anvil
-    const anvilBase = new THREE.Mesh(
-      new THREE.BoxGeometry(1.1, 0.65, 0.75),
-      new THREE.MeshLambertMaterial({ color: '#1f2937' })
-    );
-    anvilBase.position.set(4.5, 0.32, -4.6);
+    const anvilBase = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.65, 0.75), ironMat);
+    anvilBase.position.set(4.5, 0.325, -4.6);
+    anvilBase.castShadow = true;
     scene.add(anvilBase);
     const anvilTop = new THREE.Mesh(
-      new THREE.BoxGeometry(1.7, 0.4, 0.85),
-      new THREE.MeshLambertMaterial({ color: '#374151' })
+      new THREE.BoxGeometry(1.72, 0.4, 0.86),
+      new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.3, metalness: 0.88 })
     );
     anvilTop.position.set(4.5, 0.82, -4.6);
+    anvilTop.castShadow = true;
     scene.add(anvilTop);
 
     // Display Swords on Pedestal (Spinning Centerpiece!)
@@ -446,19 +546,22 @@ export function ShopInterior3D({
       const sGrp = new THREE.Group();
       const blade = new THREE.Mesh(
         new THREE.BoxGeometry(0.18, 1.85, 0.08),
-        new THREE.MeshBasicMaterial({ color: sc })
+        new THREE.MeshStandardMaterial({
+          color: sc,
+          emissive: sc,
+          emissiveIntensity: 0.5,
+          roughness: 0.18,
+          metalness: 0.82,
+        })
       );
       blade.position.y = 1.2;
       sGrp.add(blade);
-      const guard = new THREE.Mesh(
-        new THREE.BoxGeometry(0.65, 0.14, 0.16),
-        new THREE.MeshLambertMaterial({ color: '#facc15' })
-      );
+      const guard = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.14, 0.16), brassMat);
       guard.position.y = 0.25;
       sGrp.add(guard);
       const hilt = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.08, 0.08, 0.48, 8),
-        new THREE.MeshLambertMaterial({ color: '#78350f' })
+        new THREE.CylinderGeometry(0.08, 0.08, 0.48, 10),
+        wainscotMat
       );
       hilt.position.y = 0;
       sGrp.add(hilt);
@@ -470,22 +573,24 @@ export function ShopInterior3D({
     const spinCenterSword = new THREE.Group();
     const bigBlade = new THREE.Mesh(
       new THREE.BoxGeometry(0.24, 2.1, 0.1),
-      new THREE.MeshBasicMaterial({ color: '#f472b6' })
+      new THREE.MeshStandardMaterial({
+        color: '#f472b6',
+        emissive: '#db2777',
+        emissiveIntensity: 0.85,
+        roughness: 0.15,
+        metalness: 0.85,
+      })
     );
     bigBlade.position.y = 1.1;
     spinCenterSword.add(bigBlade);
-    const bigGuard = new THREE.Mesh(
-      new THREE.BoxGeometry(0.85, 0.18, 0.22),
-      new THREE.MeshBasicMaterial({ color: '#facc15' })
-    );
+    const bigGuard = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.18, 0.22), brassMat);
     spinCenterSword.add(bigGuard);
     spinCenterSword.position.set(6.4, 2.1, -3.5);
     scene.add(spinCenterSword);
-    const forgePed = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.8, 0.9, 0.5, 16),
-      new THREE.MeshLambertMaterial({ color: '#334155' })
-    );
+    const forgePed = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.92, 0.5, 20), ironMat);
     forgePed.position.set(6.4, 0.25, -3.5);
+    forgePed.castShadow = true;
+    forgePed.receiveShadow = true;
     scene.add(forgePed);
 
     // ====================================================
@@ -501,10 +606,12 @@ export function ShopInterior3D({
     const petRigs: { grp: THREE.Group; phase: number; baseY: number }[] = [];
     petCushions.forEach((pc, i) => {
       const cushion = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.75, 0.82, 0.26, 18),
-        new THREE.MeshLambertMaterial({ color: pc.col })
+        new THREE.CylinderGeometry(0.75, 0.82, 0.26, 22),
+        new THREE.MeshStandardMaterial({ color: pc.col, roughness: 0.92 })
       );
       cushion.position.set(pc.x, 0.13, pc.z);
+      cushion.castShadow = true;
+      cushion.receiveShadow = true;
       scene.add(cushion);
       const pr = buildPet3D(pc.kind);
       pr.group.position.set(pc.x, 0.3, pc.z);
@@ -517,48 +624,64 @@ export function ShopInterior3D({
     // 4. İKSİR & SİMYA BARI (Right Front: 6.4, 2.5)
     // ====================================================
     addZoneRing(6.4, 2.5, 2.6, '#9333ea');
-    const potTable = new THREE.Mesh(
-      new THREE.BoxGeometry(3.4, 1.0, 1.15),
-      beamMat
-    );
+    const potTable = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.0, 1.15), wainscotMat);
     potTable.position.set(6.4, 0.5, 1.4);
+    potTable.castShadow = true;
+    potTable.receiveShadow = true;
     scene.add(potTable);
+    const potTop = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.12, 1.32), trimMat);
+    potTop.position.set(6.4, 1.04, 1.4);
+    potTop.castShadow = true;
+    scene.add(potTop);
     const potColors = ['#ef4444', '#0ea5e9', '#f59e0b', '#10b981', '#a855f7'];
     potColors.forEach((pc, i) => {
       const bottle = new THREE.Mesh(
-        new THREE.SphereGeometry(0.24, 12, 12),
-        new THREE.MeshBasicMaterial({ color: pc })
+        new THREE.SphereGeometry(0.24, 16, 14),
+        new THREE.MeshStandardMaterial({
+          color: pc,
+          emissive: pc,
+          emissiveIntensity: 0.65,
+          roughness: 0.12,
+          metalness: 0.15,
+        })
       );
-      bottle.position.set(5.1 + i * 0.65, 1.24, 1.4);
+      bottle.position.set(5.1 + i * 0.65, 1.32, 1.4);
       scene.add(bottle);
       const neck = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.08, 0.11, 0.22, 8),
-        new THREE.MeshLambertMaterial({ color: '#e2e8f0' })
+        new THREE.CylinderGeometry(0.08, 0.11, 0.22, 10),
+        new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.25, metalness: 0.3 })
       );
-      neck.position.set(5.1 + i * 0.65, 1.5, 1.4);
+      neck.position.set(5.1 + i * 0.65, 1.56, 1.4);
       scene.add(neck);
     });
     // Bubbling Cauldron
     const cauldron = new THREE.Mesh(
-      new THREE.SphereGeometry(0.65, 14, 12),
-      new THREE.MeshLambertMaterial({ color: '#1e293b' })
+      new THREE.SphereGeometry(0.66, 18, 14),
+      ironMat
     );
     cauldron.scale.y = 0.78;
     cauldron.position.set(8.2, 0.52, 2.8);
+    cauldron.castShadow = true;
     scene.add(cauldron);
     const brew = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.5, 0.48, 0.12, 14),
-      new THREE.MeshBasicMaterial({ color: '#c084fc' })
+      new THREE.CylinderGeometry(0.5, 0.48, 0.12, 18),
+      new THREE.MeshStandardMaterial({
+        color: '#c084fc',
+        emissive: '#9333ea',
+        emissiveIntensity: 1.4,
+        roughness: 0.15,
+      })
     );
     brew.position.set(8.2, 0.92, 2.8);
     scene.add(brew);
 
     // Exit Mat
     const exitMat = new THREE.Mesh(
-      new THREE.BoxGeometry(2.8, 0.1, 1.2),
-      new THREE.MeshBasicMaterial({ color: '#10b981' })
+      new THREE.BoxGeometry(2.8, 0.08, 1.2),
+      new THREE.MeshStandardMaterial({ color: '#10b981', emissive: '#059669', emissiveIntensity: 0.35, roughness: 0.65 })
     );
-    exitMat.position.set(0, 0.05, D / 2 - 0.8);
+    exitMat.position.set(0, 0.04, D / 2 - 0.8);
+    exitMat.receiveShadow = true;
     scene.add(exitMat);
 
     // Player Hero
@@ -753,7 +876,9 @@ export function ShopInterior3D({
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('resize', onResize);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
-      floorTex.dispose();
+      floorPack.dispose();
+      envTex.dispose();
+      pmrem.dispose();
       disposeObj(scene);
       renderer.dispose();
     };

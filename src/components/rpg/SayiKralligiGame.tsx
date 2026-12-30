@@ -25,6 +25,7 @@ import {
   Crown,
   Feather,
   FlaskConical,
+  Gift,
   PawPrint,
   Shield,
   Swords,
@@ -64,6 +65,7 @@ import {
 } from '../../types/rpg';
 import { loadRpgHero, resetRpgHero, saveRpgHero } from '../../utils/rpgStorage';
 import {
+  playChestOpenSound,
   playCoinSound,
   playEquipSound,
   playLevelUpSound,
@@ -89,6 +91,32 @@ import { RpgAccountModal, RpgAdminModal } from './RpgAccountAdminModals';
 import { ShopInterior3D, type ShopDepartment } from './ShopInterior3D';
 
 const RPG_GFX_STORAGE_KEY = 'sayi_arenasi_rpg_gfx_v1';
+const RPG_DAILY_CHEST_KEY = 'rpg_daily_chest_v1';
+const RPG_WORLD_CHESTS_KEY = 'rpg_world_chests_v1';
+
+function loadClaimedWorldChests(): number[] {
+  try {
+    const raw = window.localStorage.getItem(RPG_WORLD_CHESTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((n) => typeof n === 'number') : [];
+  } catch {
+    return [];
+  }
+}
+
+function getTodayDateKey(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+function isDailyChestClaimedToday(): boolean {
+  try {
+    return window.localStorage.getItem(RPG_DAILY_CHEST_KEY) === getTodayDateKey();
+  } catch {
+    return false;
+  }
+}
 
 function loadInitialGraphicsQuality(): GraphicsQuality {
   try {
@@ -130,6 +158,10 @@ export function SayiKralligiGame({
   const [skillsOpen, setSkillsOpen] = useState(false);
   const [dailyModalOpen, setDailyModalOpen] = useState(false);
   const [portalOpen, setPortalOpen] = useState(false);
+  const [dailyChestOpen, setDailyChestOpen] = useState(false);
+  const [dailyChestClaimed, setDailyChestClaimed] = useState<boolean>(() => isDailyChestClaimedToday());
+  const [dailyChestReward, setDailyChestReward] = useState<{ coins: number; xp: number; hpPotions: number; freezePotions: number } | null>(null);
+  const [claimedWorldChests, setClaimedWorldChests] = useState<number[]>(() => loadClaimedWorldChests());
   const [rpgSettingsOpen, setRpgSettingsOpen] = useState(false);
   const [patchNotesOpen, setPatchNotesOpen] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -281,6 +313,79 @@ export function SayiKralligiGame({
     setToast(msg);
     window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2800);
   }, []);
+
+  const handleClaimDailyChest = useCallback(() => {
+    if (dailyChestClaimed) return;
+    const rewardCoins = 220 + hero.level * 35;
+    const rewardXp = 120 + hero.level * 25;
+    const hpPotions = 2;
+    const freezePotions = 1;
+    try {
+      window.localStorage.setItem(RPG_DAILY_CHEST_KEY, getTodayDateKey());
+    } catch {
+      // ignore storage errors
+    }
+    setDailyChestClaimed(true);
+    setDailyChestReward({ coins: rewardCoins, xp: rewardXp, hpPotions, freezePotions });
+    playChestOpenSound(settings.soundEnabled);
+    updateHero((prev) => {
+      let nextXp = prev.xp + rewardXp;
+      let nextLevel = prev.level;
+      let nextSp = prev.skillPoints;
+      while (nextXp >= xpNeededForLevel(nextLevel)) {
+        nextXp -= xpNeededForLevel(nextLevel);
+        nextLevel += 1;
+        nextSp += 1;
+      }
+      return {
+        ...prev,
+        coins: prev.coins + rewardCoins,
+        xp: nextXp,
+        level: nextLevel,
+        skillPoints: nextSp,
+        potions: {
+          ...prev.potions,
+          potion_hp: (prev.potions.potion_hp ?? 0) + hpPotions,
+          potion_freeze: (prev.potions.potion_freeze ?? 0) + freezePotions,
+        },
+      };
+    });
+    flashToast(`Günlük sandık açıldı! +${rewardCoins} Altın, +${rewardXp} XP`);
+  }, [dailyChestClaimed, flashToast, hero.level, settings.soundEnabled, updateHero]);
+
+  const worldChestClaimed = claimedWorldChests.includes(hero.currentWorld);
+  const handleClaimWorldChest = useCallback(() => {
+    const wId = hero.currentWorld;
+    if (claimedWorldChests.includes(wId)) return;
+    const rewardCoins = 80 + wId * 18;
+    const rewardXp = 45 + wId * 10;
+    const nextClaimed = [...claimedWorldChests, wId];
+    setClaimedWorldChests(nextClaimed);
+    try {
+      window.localStorage.setItem(RPG_WORLD_CHESTS_KEY, JSON.stringify(nextClaimed));
+    } catch {
+      // ignore storage errors
+    }
+    playChestOpenSound(settings.soundEnabled);
+    updateHero((prev) => {
+      let nextXp = prev.xp + rewardXp;
+      let nextLevel = prev.level;
+      let nextSp = prev.skillPoints;
+      while (nextXp >= xpNeededForLevel(nextLevel)) {
+        nextXp -= xpNeededForLevel(nextLevel);
+        nextLevel += 1;
+        nextSp += 1;
+      }
+      return {
+        ...prev,
+        coins: prev.coins + rewardCoins,
+        xp: nextXp,
+        level: nextLevel,
+        skillPoints: nextSp,
+      };
+    });
+    flashToast(`${wId}. Dünya Hazinesi! +${rewardCoins} Altın · +${rewardXp} XP`);
+  }, [claimedWorldChests, flashToast, hero.currentWorld, settings.soundEnabled, updateHero]);
 
   const currentWorld = useMemo(
     () => RPG_WORLDS.find((w) => w.id === hero.currentWorld) ?? RPG_WORLDS[0],
@@ -1281,6 +1386,25 @@ export function SayiKralligiGame({
           </button>
           <button
             type="button"
+            onClick={() => {
+              playTapSound(settings.soundEnabled);
+              setDailyChestOpen(true);
+            }}
+            className={`relative inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl border text-xs sm:text-sm font-extrabold cursor-pointer ${
+              dailyChestClaimed
+                ? 'bg-slate-50 border-slate-200 text-slate-500'
+                : 'bg-amber-400 hover:bg-amber-300 border-amber-700 text-slate-950 animate-pulse'
+            }`}
+            title="Günlük Sandık"
+          >
+            <Gift className="w-4 h-4" />
+            <span className="hidden lg:inline">Sandık</span>
+            {!dailyChestClaimed && (
+              <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-red-600 border border-white" />
+            )}
+          </button>
+          <button
+            type="button"
             onClick={() => setDailyModalOpen(true)}
             className="relative inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-xs sm:text-sm font-bold text-emerald-900 cursor-pointer"
             title="Günlük Görevler ve Başarımlar"
@@ -1348,10 +1472,62 @@ export function SayiKralligiGame({
         </div>
       </header>
 
-      {/* Live FPS Counter & Kurucu Quick Bar (Top-Left below header) */}
+      {/* Live FPS Counter, Quick Travel & Kurucu Bar (Top-Left below header) */}
       <div className="fixed top-18 left-3 sm:left-5 z-20 flex flex-col items-start gap-1.5">
-        <div className="pointer-events-none">
-          <FpsCounter />
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <div className="pointer-events-none">
+            <FpsCounter />
+          </div>
+          <div className="inline-flex items-center gap-1 rounded-xl bg-white/90 border border-slate-200 px-1.5 py-1 shadow-sm">
+            <button
+              type="button"
+              onClick={() => {
+                playTeleportSound(settings.soundEnabled);
+                teleportRef.current?.(0, 6, 0.2);
+                flashToast('Meydana ışınlandın!');
+              }}
+              className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-sky-100 text-[11px] font-extrabold text-slate-800 cursor-pointer"
+              title="Meydana Hızlı Dönüş"
+            >
+              Meydan
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                playTapSound(settings.soundEnabled);
+                setShopInteriorOpen(true);
+              }}
+              className="px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-[11px] font-extrabold text-amber-900 cursor-pointer"
+              title="Dükkana Gir"
+            >
+              Dükkan
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                playTapSound(settings.soundEnabled);
+                setPortalOpen(true);
+              }}
+              className="px-2 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-[11px] font-extrabold text-sky-900 cursor-pointer"
+              title="100 Dünya Portalı"
+            >
+              Portal
+            </button>
+            <button
+              type="button"
+              onClick={handleClaimWorldChest}
+              disabled={worldChestClaimed}
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${
+                worldChestClaimed
+                  ? 'bg-emerald-50 text-emerald-700 cursor-default'
+                  : 'bg-amber-400 hover:bg-amber-300 text-slate-950 animate-pulse'
+              }`}
+              title={`${currentWorld.id}. Dünya Bonus Hazine Sandığı (${claimedWorldChests.length}/${RPG_WORLDS.length})`}
+            >
+              <Gift className="w-3 h-3" />
+              <span>{worldChestClaimed ? `Alındı (${claimedWorldChests.length})` : 'Hazine!'}</span>
+            </button>
+          </div>
         </div>
         {isAdmin && (
           <div className="flex items-center gap-1.5 flex-wrap">
@@ -2245,6 +2421,81 @@ export function SayiKralligiGame({
                   </div>
                 )}
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {dailyChestOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/65 flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-3xl bg-white border-2 border-amber-300 shadow-2xl overflow-hidden">
+            <div className="bg-gradient-to-r from-amber-500 to-orange-500 px-5 py-4 flex items-center justify-between text-white">
+              <div className="flex items-center gap-2 font-display font-extrabold text-lg">
+                <Gift className="w-5 h-5" />
+                <span>Günlük Hazine Sandığı</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDailyChestOpen(false)}
+                className="w-8 h-8 rounded-xl bg-white/20 hover:bg-white/30 flex items-center justify-center cursor-pointer"
+                aria-label="Kapat"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 text-center space-y-4">
+              {!dailyChestClaimed ? (
+                <>
+                  <div className="mx-auto w-20 h-20 rounded-2xl bg-amber-100 border-2 border-amber-400 flex items-center justify-center text-amber-600 shadow-inner">
+                    <Gift className="w-10 h-10" />
+                  </div>
+                  <p className="text-sm font-bold text-slate-700">
+                    Bugünkü ödülün hazır! Seviye {hero.level} bonusuyla altın, XP ve iksir kazan.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleClaimDailyChest}
+                    className="w-full py-3.5 rounded-2xl bg-amber-400 hover:bg-amber-300 border-b-4 border-amber-700 text-slate-950 font-display font-extrabold text-base cursor-pointer"
+                  >
+                    Sandığı Aç
+                  </button>
+                </>
+              ) : (
+                <>
+                  <div className="mx-auto w-16 h-16 rounded-2xl bg-emerald-100 border-2 border-emerald-400 flex items-center justify-center text-emerald-700">
+                    <Check className="w-8 h-8" />
+                  </div>
+                  <div className="text-base font-display font-extrabold text-emerald-900">
+                    {dailyChestReward ? 'Ödülün Toplandı!' : 'Bugünkü Sandık Açıldı'}
+                  </div>
+                  {dailyChestReward ? (
+                    <div className="grid grid-cols-2 gap-2 text-xs font-extrabold">
+                      <div className="rounded-xl bg-amber-50 border border-amber-200 p-2.5 text-amber-900">
+                        +{dailyChestReward.coins} Altın
+                      </div>
+                      <div className="rounded-xl bg-sky-50 border border-sky-200 p-2.5 text-sky-900">
+                        +{dailyChestReward.xp} XP
+                      </div>
+                      <div className="rounded-xl bg-rose-50 border border-rose-200 p-2.5 text-rose-900">
+                        +{dailyChestReward.hpPotions} Can İksiri
+                      </div>
+                      <div className="rounded-xl bg-cyan-50 border border-cyan-200 p-2.5 text-cyan-900">
+                        +{dailyChestReward.freezePotions} Buz İksiri
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-xs font-bold text-slate-500">
+                      Yarın yeni hazine sandığın seni bekliyor olacak.
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setDailyChestOpen(false)}
+                    className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-extrabold cursor-pointer"
+                  >
+                    Tamam
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>

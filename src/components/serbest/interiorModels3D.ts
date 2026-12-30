@@ -747,3 +747,107 @@ export function buildTrampoline3D(): THREE.Group {
   }
   return g;
 }
+
+/** Cozy oak dining table with two chairs, plates, and warm fruit bowl. */
+export function buildDiningSet3D(): THREE.Group {
+  const g = new THREE.Group();
+  const oak = mkStd('#8a5a32', 0.62, 0.04);
+  const darkOak = mkStd('#5a391e', 0.68, 0.04);
+  const plateMat = mkStd('#f8fafc', 0.25, 0.06);
+
+  const top = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.12, 1.25), oak);
+  top.position.y = 0.82;
+  top.castShadow = true;
+  top.receiveShadow = true;
+  g.add(top);
+
+  for (const lx of [-0.88, 0.88]) {
+    for (const lz of [-0.48, 0.48]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.8, 0.1), darkOak);
+      leg.position.set(lx, 0.4, lz);
+      leg.castShadow = true;
+      g.add(leg);
+    }
+  }
+
+  for (const px of [-0.52, 0.52]) {
+    const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.16, 0.04, 16), plateMat);
+    plate.position.set(px, 0.9, 0);
+    g.add(plate);
+    const food = new THREE.Mesh(
+      new THREE.SphereGeometry(0.09, 10, 8),
+      mkStd(px < 0 ? '#ef4444' : '#f59e0b', 0.5)
+    );
+    food.scale.y = 0.65;
+    food.position.set(px, 0.95, 0);
+    g.add(food);
+  }
+
+  const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.11, 0.11, 14), mkStd('#38bdf8', 0.3));
+  bowl.position.set(0, 0.93, 0);
+  g.add(bowl);
+
+  for (const sx of [-1.25, 1.25]) {
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.08, 0.46), oak);
+    seat.position.set(sx, 0.48, 0);
+    seat.castShadow = true;
+    g.add(seat);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.52, 0.46), darkOak);
+    back.position.set(sx + (sx < 0 ? -0.2 : 0.2), 0.76, 0);
+    back.castShadow = true;
+    g.add(back);
+    for (const cx of [-0.18, 0.18]) {
+      for (const cz of [-0.18, 0.18]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.46, 0.06), darkOak);
+        leg.position.set(sx + cx, 0.23, cz);
+        g.add(leg);
+      }
+    }
+  }
+  return g;
+}
+
+/** Modern lowboard TV console with widescreen gaming display & console box. */
+export function buildTvUnit3D(): THREE.Group {
+  const g = new THREE.Group();
+  const cabinet = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.56, 0.54), mkStd('#334155', 0.52, 0.12));
+  cabinet.position.y = 0.28;
+  cabinet.castShadow = true;
+  cabinet.receiveShadow = true;
+  g.add(cabinet);
+
+  const bezel = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.06, 0.08), mkStd('#0f172a', 0.35, 0.4));
+  bezel.position.set(0, 1.24, -0.05);
+  bezel.castShadow = true;
+  g.add(bezel);
+
+  const screen = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.76, 0.92),
+    new THREE.MeshStandardMaterial({
+      color: '#1e3a8a',
+      emissive: '#38bdf8',
+      emissiveIntensity: 0.72,
+      roughness: 0.2,
+    })
+  );
+  screen.position.set(0, 1.24, -0.004);
+  g.add(screen);
+
+  const stand = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.18, 0.22), mkStd('#1e293b', 0.4, 0.6));
+  stand.position.set(0, 0.64, -0.05);
+  g.add(stand);
+
+  const consoleBox = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.1, 0.3), mkStd('#e2e8f0', 0.32, 0.25));
+  consoleBox.position.set(-0.68, 0.61, 0.08);
+  g.add(consoleBox);
+
+  const led = new THREE.Mesh(
+    new THREE.BoxGeometry(0.2, 0.03, 0.04),
+    new THREE.MeshBasicMaterial({ color: '#38bdf8' })
+  );
+  led.position.set(-0.68, 0.62, 0.23);
+  g.add(led);
+
+  return g;
+}
+

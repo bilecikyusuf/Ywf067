@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   ArrowLeft,
+  BookOpen,
   ChevronDown,
   ChevronUp,
   Clock,
@@ -10,6 +11,7 @@ import {
   Flame,
   Flashlight,
   Grid,
+  HeartPulse,
   KeyRound,
   Lightbulb,
   Lock,
@@ -18,7 +20,9 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Share2,
   ShieldAlert,
+  ShieldCheck,
   Trophy,
   User as UserIcon,
   Users,
@@ -41,6 +45,7 @@ import {
   buildBookshelf,
   buildBrassKey,
   buildCandelabra,
+  buildChargerStation,
   buildCorridorArch,
   buildFloorRug,
   buildGrandfatherClock,
@@ -79,6 +84,7 @@ import {
   startEscapeAmbience,
   stopEscapeAmbience,
 } from './escapeAudio';
+import { playTrapAlarmSound } from '../../utils/sound';
 import {
   buildEscapeLayout,
   buildZoneFloorAndCeiling,
@@ -89,6 +95,7 @@ import {
   ESCAPE_ROOMS,
   TOTAL_ESCAPE_ROOMS,
   getEscapeRoom,
+  getRoomStoryNote,
 } from './escapeRooms';
 
 interface EscapeRoomGameProps {
@@ -102,7 +109,7 @@ interface EscapeRoomGameProps {
 interface InteractableDef {
   id: string;
   label: string;
-  action: 'clue' | 'container' | 'doorKeypad' | 'key' | 'door' | 'vault' | 'battery' | 'sconce';
+  action: 'clue' | 'container' | 'doorKeypad' | 'key' | 'door' | 'vault' | 'battery' | 'charger' | 'sconce' | 'story';
   title?: string;
   body?: string;
   mesh: THREE.Object3D;
@@ -208,7 +215,24 @@ export function EscapeRoomGame({
   const [batteryPct, setBatteryPct] = useState(100);
   const [lighterOn, setLighterOn] = useState(false);
 
+  // Story note, floor trap alarm, and Founder Special Panel (Right Shift)
+  const [storyOpen, setStoryOpen] = useState(false);
+  const [trapFlash, setTrapFlash] = useState(false);
+  const [founderPanelOpen, setFounderPanelOpen] = useState(false);
+  const [founderRoomInput, setFounderRoomInput] = useState('1');
+  const [infBattery, setInfBattery] = useState(false);
+  const [infLighter, setInfLighter] = useState(false);
+  const [noclipMode, setNoclipMode] = useState(false);
+  const [staminaPct, setStaminaPct] = useState(100);
+  const [radarState, setRadarState] = useState<{ x: number; z: number; yaw: number; trapAlert: boolean }>({
+    x: 0,
+    z: 0,
+    yaw: 0,
+    trapAlert: false,
+  });
+
   const room = getEscapeRoom(roomId);
+  const storyNote = getRoomStoryNote(roomId);
   const activeCode = keypadMode === 'container' ? room.containerCode : room.doorCode;
 
   // Online Co-op Hook
@@ -283,8 +307,17 @@ export function EscapeRoomGame({
   const flashlightOnRef = useRef(flashlightOn);
   const batteryPctRef = useRef(batteryPct);
   const lighterOnRef = useRef(lighterOn);
+  const infBatteryRef = useRef(infBattery);
+  const infLighterRef = useRef(infLighter);
+  const noclipRef = useRef(noclipMode);
+  const staminaRef = useRef(100);
+  const isFounderRef = useRef(false);
   const triggerScareRef = useRef<(() => void) | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  isFounderRef.current = Boolean(online.user?.isFounder);
+  infBatteryRef.current = infBattery;
+  infLighterRef.current = infLighter;
+  noclipRef.current = noclipMode;
 
   useEffect(() => {
     soundRef.current = soundOn;
@@ -302,12 +335,12 @@ export function EscapeRoomGame({
 
   useEffect(() => {
     modalOpenRef.current = Boolean(
-      phase === 'menu' || clueModal || keypadMode || escaped || patchNotesOpen || roomMapOpen
+      phase === 'menu' || clueModal || keypadMode || escaped || patchNotesOpen || roomMapOpen || storyOpen || founderPanelOpen
     );
     if (modalOpenRef.current && document.pointerLockElement) {
       document.exitPointerLock?.();
     }
-  }, [phase, clueModal, keypadMode, escaped, patchNotesOpen, roomMapOpen]);
+  }, [phase, clueModal, keypadMode, escaped, patchNotesOpen, roomMapOpen, storyOpen, founderPanelOpen]);
 
   useEffect(() => {
     containerUnlockedRef.current = containerUnlocked;
@@ -802,6 +835,28 @@ export function EscapeRoomGame({
       mesh: batteryRig.group,
     });
 
+    // Battery Charger Station (refills flashlight to 100% anytime!)
+    const chargerRig = buildChargerStation();
+    chargerRig.group.position.set(layout.battery.x + (layout.battery.x > 0 ? -1.45 : 1.45), 0, layout.battery.z);
+    scene.add(chargerRig.group);
+    interactables.push({
+      id: 'charger',
+      label: 'Şarj İstasyonu (Fener %100)',
+      action: 'charger',
+      mesh: chargerRig.group,
+    });
+
+    // Floor Sensor Trap (triggers alarm flash & sound when stepped on while active!)
+    const trapPos = new THREE.Vector3(layout.rug.x + 1.8, 0.03, layout.rug.z - 1.4);
+    const trapRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.55, 0.78, 24),
+      new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide, transparent: true, opacity: 0.78 })
+    );
+    trapRing.rotation.x = -Math.PI / 2;
+    trapRing.position.copy(trapPos);
+    scene.add(trapRing);
+    let trapCooldown = 0;
+
     // Floor Rug & Arched Window
     const rug = buildFloorRug(tex);
     rug.position.set(layout.rug.x, 0.015, layout.rug.z);
@@ -989,6 +1044,7 @@ export function EscapeRoomGame({
     let chestOpenAngle = 0;
     let vaultSpin = 0;
     let uiBatteryTimer = 0;
+    let uiRadarTimer = 0;
 
     // Storm & Light Flicker Timers
     let nextLightningAt = 6 + Math.random() * room.stormFrequency;
@@ -1052,6 +1108,16 @@ export function EscapeRoomGame({
           setBatteryPct(nextBat);
           showToast(`Yedek pil alındı! Fener pili: %${Math.round(nextBat)}`);
         }
+      } else if (t.action === 'charger') {
+        playBatteryPickup(soundRef.current);
+        batteryPctRef.current = 100;
+        setBatteryPct(100);
+        setFlashlightOn(true);
+        flashlightOnRef.current = true;
+        showToast('Fener şarj istasyonunda %100 dolduruldu!');
+      } else if (t.action === 'story') {
+        playInteractClick(soundRef.current);
+        setStoryOpen(true);
       } else if (t.action === 'sconce' && typeof t.sconceIdx === 'number') {
         const sc = sconces[t.sconceIdx];
         if (!sc.lit) {
@@ -1086,6 +1152,13 @@ export function EscapeRoomGame({
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (typeof e.key !== 'string') return;
+      // Right Shift (the big Shift below Enter) opens the Founder Special Panel!
+      if (e.code === 'ShiftRight' && isFounderRef.current) {
+        e.preventDefault();
+        setFounderRoomInput(String(roomId));
+        setFounderPanelOpen((prev) => !prev);
+        return;
+      }
       const k = e.key.toLowerCase();
       keys.add(k);
       if (k === 'e' && !modalOpenRef.current) {
@@ -1199,56 +1272,110 @@ export function EscapeRoomGame({
           _fwd.set(-Math.sin(yaw), 0, -Math.cos(yaw));
           _right.set(Math.cos(yaw), 0, -Math.sin(yaw));
           _move.set(0, 0, 0).addScaledVector(_fwd, f).addScaledVector(_right, r).normalize();
-          const speed = keys.has('shift') ? 5.1 : 3.5;
-          const resolved = resolvePlayerPosition(
-            camera.position.x,
-            camera.position.z,
-            camera.position.x + _move.x * speed * dt,
-            camera.position.z + _move.z * speed * dt,
-            layout.zones,
-            layout.pillars
-          );
-          camera.position.x = resolved.x;
-          camera.position.z = resolved.z;
+          const wantsSprint = keys.has('shift');
+          const canSprint = wantsSprint && (staminaRef.current > 4 || (infBatteryRef.current && isFounderRef.current));
+          const speed = canSprint ? 5.3 : 3.5;
+          if (canSprint && !(infBatteryRef.current && isFounderRef.current)) {
+            staminaRef.current = Math.max(0, staminaRef.current - dt * 28);
+          } else {
+            staminaRef.current = Math.min(100, staminaRef.current + dt * 14);
+          }
+          const nextX = camera.position.x + _move.x * speed * dt;
+          const nextZ = camera.position.z + _move.z * speed * dt;
+          if (noclipRef.current && isFounderRef.current) {
+            camera.position.x = nextX;
+            camera.position.z = nextZ;
+          } else {
+            const resolved = resolvePlayerPosition(
+              camera.position.x,
+              camera.position.z,
+              nextX,
+              nextZ,
+              layout.zones,
+              layout.pillars
+            );
+            camera.position.x = resolved.x;
+            camera.position.z = resolved.z;
+          }
           camera.position.y = EYE_HEIGHT + Math.sin(t * 9) * 0.035;
         } else {
+          staminaRef.current = Math.min(100, staminaRef.current + dt * 22);
           camera.position.y = THREE.MathUtils.damp(camera.position.y, EYE_HEIGHT, 8, dt);
         }
+      }
+
+      // Floor Trap Sensor pulsing & alarm check
+      trapCooldown = Math.max(0, trapCooldown - dt);
+      const trapPulse = 0.45 + Math.sin(t * 6.5) * 0.35;
+      (trapRing.material as THREE.MeshBasicMaterial).opacity = trapCooldown > 0 ? 0.25 : trapPulse;
+      trapRing.scale.setScalar(1 + Math.sin(t * 4) * 0.08);
+      if (
+        !modalOpenRef.current &&
+        !noclipRef.current &&
+        trapCooldown <= 0 &&
+        Math.hypot(camera.position.x - trapPos.x, camera.position.z - trapPos.z) < 0.85
+      ) {
+        trapCooldown = 5.0;
+        playTrapAlarmSound(soundRef.current);
+        setTrapFlash(true);
+        window.setTimeout(() => setTrapFlash(false), 380);
+        showToast('Dikkat! Alarm tuzağına bastın!');
+      }
+
+      // Throttled live mini-map radar update (~6–7 Hz for zero FPS impact)
+      uiRadarTimer += dt;
+      if (uiRadarTimer >= 0.15) {
+        uiRadarTimer = 0;
+        setRadarState({
+          x: camera.position.x,
+          z: camera.position.z,
+          yaw,
+          trapAlert: trapCooldown > 0.5,
+        });
       }
 
       // Flashlight (Fener) battery drain, low-battery flicker & subtle hand bob
       const isWalking =
         !modalOpenRef.current &&
         (keys.has('w') || keys.has('s') || keys.has('a') || keys.has('d') || keys.has('arrowup') || keys.has('arrowdown'));
-      if (flashlightOnRef.current && batteryPctRef.current > 0 && !modalOpenRef.current) {
+      if (infBatteryRef.current && isFounderRef.current) {
+        if (batteryPctRef.current < 100) {
+          batteryPctRef.current = 100;
+          setBatteryPct(100);
+        }
+      } else if (flashlightOnRef.current && batteryPctRef.current > 0 && !modalOpenRef.current) {
         batteryPctRef.current = Math.max(0, batteryPctRef.current - dt * 0.85);
         uiBatteryTimer += dt;
         if (uiBatteryTimer > 0.4) {
           uiBatteryTimer = 0;
           setBatteryPct(batteryPctRef.current);
+          setStaminaPct(Math.round(staminaRef.current));
         }
         if (batteryPctRef.current <= 0) {
           flashlightOnRef.current = false;
           setFlashlightOn(false);
           playFlashlightClick(soundRef.current, false);
-          showToast('Fenerin pili bitti! Yedek pil ara veya Çakmak [G] yak.');
+          showToast('Fenerin pili bitti! Şarj istasyonu veya Yedek Pil ara.');
         }
       }
       const lowBatFlicker =
-        batteryPctRef.current < 18 && batteryPctRef.current > 0 ? Math.sin(t * 34) > -0.25 : true;
-      const beamActive = flashlightOnRef.current && batteryPctRef.current > 0 && lowBatFlicker;
-      flashSpot.intensity = beamActive ? 5.6 : 0;
+        batteryPctRef.current < 18 && batteryPctRef.current > 0 && !infBatteryRef.current
+          ? Math.sin(t * 34) > -0.25
+          : true;
+      const beamActive = (flashlightOnRef.current || (infBatteryRef.current && isFounderRef.current)) && batteryPctRef.current > 0 && lowBatFlicker;
+      flashSpot.intensity = beamActive ? (infBatteryRef.current && isFounderRef.current ? 8.2 : 5.6) : 0;
       flashlightLensMat.emissiveIntensity = beamActive ? 2.2 : 0;
       flashlightRig.group.position.y = -0.25 + (isWalking ? Math.sin(t * 9) * 0.012 : Math.sin(t * 1.8) * 0.004);
 
       // Lighter (Çakmak) hinged cap & warm flickering flame
-      const targetCap = lighterOnRef.current ? -2.0 : 0;
+      const lighterActive = lighterOnRef.current || (infLighterRef.current && isFounderRef.current);
+      const targetCap = lighterActive ? -2.0 : 0;
       lighterRig.capPivot.rotation.z = THREE.MathUtils.damp(lighterRig.capPivot.rotation.z, targetCap, 16, dt);
-      lighterRig.flame.visible = lighterOnRef.current;
-      if (lighterOnRef.current) {
+      lighterRig.flame.visible = lighterActive;
+      if (lighterActive) {
         const fl = 0.88 + Math.sin(t * 27) * 0.14 + Math.cos(t * 43) * 0.08;
         lighterRig.flame.scale.set(0.95 + Math.sin(t * 31) * 0.08, fl, 0.95);
-        lighterPoint.intensity = 2.65 * fl;
+        lighterPoint.intensity = (infLighterRef.current && isFounderRef.current ? 5.2 : 2.65) * fl;
       } else {
         lighterPoint.intensity = 0;
       }
@@ -1862,6 +1989,15 @@ export function EscapeRoomGame({
           <span className="text-xs font-bold text-slate-300">
             {room.chapter.name}
           </span>
+          <div className="hidden sm:flex items-center gap-1.5 text-[10px] font-bold text-sky-200" title="Koşu Enerjisi (Sol Shift)">
+            <Zap className="w-3 h-3 text-sky-400" />
+            <div className="w-12 h-2 rounded-full bg-white/15 overflow-hidden">
+              <div
+                className={`h-full transition-all ${staminaPct < 25 ? 'bg-rose-400' : 'bg-sky-400'}`}
+                style={{ width: `${staminaPct}%` }}
+              />
+            </div>
+          </div>
           <div className="flex items-center gap-2 text-xs text-slate-200 px-2.5 border-x border-white/10">
             {hasKey ? (
               <span className="inline-flex items-center gap-1 text-amber-300 font-semibold">
@@ -1920,6 +2056,45 @@ export function EscapeRoomGame({
             <Lightbulb className="w-3.5 h-3.5" />
             <span>İpucu</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setStoryOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-900/40 hover:bg-amber-900/60 border border-amber-400/35 text-xs font-semibold text-amber-100 cursor-pointer"
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span>Hikâye</span>
+          </button>
+          {online.roomCode && (
+            <button
+              type="button"
+              onClick={() => {
+                const msg =
+                  inventory.length > 0
+                    ? `Oda ${roomId} ipuçları (${inventory.length}): ${inventory.join(' · ')}`
+                    : `Oda ${roomId} · Henüz ipucu toplanmadı, birlikte bakalım!`;
+                void online.sendChatMessage(msg);
+                showToast('İpuçları takımla paylaşıldı!');
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600/30 hover:bg-sky-600/45 border border-sky-400/40 text-xs font-semibold text-sky-100 cursor-pointer"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span>İpucu Paylaş</span>
+            </button>
+          )}
+          {online.user?.isFounder && (
+            <button
+              type="button"
+              onClick={() => {
+                setFounderRoomInput(String(roomId));
+                setFounderPanelOpen((p) => !p);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold cursor-pointer"
+              title="Sağ Shift ile aç/kapat"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Yetki (Sağ Shift)</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setRoomMapOpen(true)}
@@ -2117,6 +2292,273 @@ export function EscapeRoomGame({
               >
                 Çık
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Low Battery Tension Vignette */}
+      {batteryPct < 22 && !infBattery && (
+        <div
+          className="pointer-events-none fixed inset-0 z-10 shadow-[inset_0_0_120px_rgba(220,38,38,0.45)] animate-pulse"
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Floor Trap Red Alarm Flash */}
+      {trapFlash && (
+        <div className="pointer-events-none fixed inset-0 z-40 bg-red-600/35 animate-pulse" aria-hidden="true" />
+      )}
+
+      {/* Live Room Mini-Map Radar & Heartbeat (BPM) */}
+      {phase === 'play' && (() => {
+        const flipX = room.layoutVariant === 1 || room.layoutVariant === 3 ? -1 : 1;
+        const lay = buildEscapeLayout(room.layoutType, flipX);
+        const minX = Math.min(...lay.zones.map((z) => z.minX)) - 0.6;
+        const maxX = Math.max(...lay.zones.map((z) => z.maxX)) + 0.6;
+        const minZ = Math.min(...lay.zones.map((z) => z.minZ)) - 0.6;
+        const maxZ = Math.max(...lay.zones.map((z) => z.maxZ)) + 0.6;
+        const spanX = Math.max(1, maxX - minX);
+        const spanZ = Math.max(1, maxZ - minZ);
+        const size = 104;
+        const pad = 8;
+        const scale = (size - pad * 2) / Math.max(spanX, spanZ);
+        const ox = pad + ((size - pad * 2) - spanX * scale) / 2;
+        const oz = pad + ((size - pad * 2) - spanZ * scale) / 2;
+        const sx = (x: number) => ox + (x - minX) * scale;
+        const sz = (z: number) => oz + (z - minZ) * scale;
+        const trapX = lay.rug.x + 1.8;
+        const trapZ = lay.rug.z - 1.4;
+        const chargerX = lay.battery.x + (lay.battery.x > 0 ? -1.45 : 1.45);
+        const chargerZ = lay.battery.z;
+        const tense = trapFlash || radarState.trapAlert || (batteryPct < 25 && !infBattery);
+        const bpm = trapFlash
+          ? 142
+          : radarState.trapAlert
+          ? 126
+          : batteryPct < 15 && !infBattery
+          ? 118
+          : batteryPct < 25 && !infBattery
+          ? 98
+          : 72;
+        const deg = (-radarState.yaw * 180) / Math.PI;
+        return (
+          <div className="pointer-events-none fixed top-16 right-3 z-20 flex flex-col items-end gap-1.5">
+            <div className="rounded-xl bg-slate-950/75 border border-white/15 backdrop-blur-md p-1.5 shadow-lg">
+              <div className="flex items-center justify-between text-[9px] font-bold uppercase tracking-wider text-slate-400 px-1 mb-0.5">
+                <span>Kroki</span>
+                <span className="text-amber-300">Oda {roomId}</span>
+              </div>
+              <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="block rounded-lg bg-slate-900/80">
+                {lay.zones.map((zn, i) => (
+                  <rect
+                    key={i}
+                    x={sx(zn.minX)}
+                    y={sz(zn.minZ)}
+                    width={(zn.maxX - zn.minX) * scale}
+                    height={(zn.maxZ - zn.minZ) * scale}
+                    fill="rgba(51,65,85,0.55)"
+                    stroke="rgba(148,163,184,0.5)"
+                    strokeWidth="1"
+                  />
+                ))}
+                {/* Charger Station (Emerald) */}
+                <circle cx={sx(chargerX)} cy={sz(chargerZ)} r={3.2} fill="#34d399" />
+                {/* Alarm Trap (Red pulsing) */}
+                <circle cx={sx(trapX)} cy={sz(trapZ)} r={3.2} fill="#f43f5e" />
+                {/* Exit Door (Amber) */}
+                <rect x={sx(lay.door.x) - 3.5} y={sz(lay.door.z) - 3.5} width={7} height={7} rx={1.5} fill="#fbbf24" />
+                {/* Player arrow */}
+                <g transform={`translate(${sx(radarState.x)}, ${sz(radarState.z)}) rotate(${deg})`}>
+                  <polygon points="0,-5.5 4,4.5 0,2.2 -4,4.5" fill="#38bdf8" stroke="#0f172a" strokeWidth="0.8" />
+                </g>
+              </svg>
+              <div className="flex items-center justify-between gap-1 text-[8px] text-slate-300 px-1 mt-1">
+                <span className="inline-flex items-center gap-0.5"><i className="w-1.5 h-1.5 rounded-full bg-amber-400 inline-block" />Kapı</span>
+                <span className="inline-flex items-center gap-0.5"><i className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" />Şarj</span>
+                <span className="inline-flex items-center gap-0.5"><i className="w-1.5 h-1.5 rounded-full bg-rose-500 inline-block" />Tuzak</span>
+              </div>
+            </div>
+            <div
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-mono font-extrabold tabular-nums shadow-md ${
+                tense
+                  ? 'bg-rose-950/85 border-rose-500/70 text-rose-200 animate-pulse'
+                  : 'bg-slate-950/75 border-white/15 text-emerald-300'
+              }`}
+            >
+              <HeartPulse className="w-3.5 h-3.5" />
+              <span>{bpm} BPM</span>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Room Backstory Parchment Modal */}
+      {storyOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#f7ecd5] border-2 border-amber-700/70 shadow-2xl p-5 text-stone-900 space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div className="font-display font-extrabold text-lg text-amber-950">{storyNote.title}</div>
+              <button
+                type="button"
+                onClick={() => setStoryOpen(false)}
+                className="w-8 h-8 rounded-lg bg-stone-900/10 hover:bg-stone-900/20 flex items-center justify-center cursor-pointer"
+                aria-label="Kapat"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-sm leading-relaxed font-medium text-stone-800 whitespace-pre-line">
+              {storyNote.body}
+            </p>
+            <button
+              type="button"
+              onClick={() => setStoryOpen(false)}
+              className="w-full py-2.5 rounded-xl bg-amber-800 hover:bg-amber-900 text-amber-50 text-sm font-extrabold cursor-pointer"
+            >
+              Notu Kapat
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Founder Special Panel (Right Shift) */}
+      {founderPanelOpen && online.user?.isFounder && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#101622] border-2 border-amber-400 shadow-2xl text-white overflow-hidden">
+            <div className="bg-amber-500 px-5 py-3.5 flex items-center justify-between text-slate-950">
+              <div className="flex items-center gap-2 font-display font-black text-base">
+                <ShieldCheck className="w-5 h-5" />
+                <span>Kurucu Özel Panel · Kilitli Oda</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFounderPanelOpen(false)}
+                className="w-8 h-8 rounded-lg bg-black/15 hover:bg-black/25 flex items-center justify-center cursor-pointer"
+                aria-label="Kapat"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              <div className="rounded-xl bg-white/6 border border-amber-400/35 p-3.5 space-y-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                  Oda {room.id} Şifreleri
+                </div>
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-slate-300">{room.containerKind === 'safe' ? 'Duvar Kasası:' : 'Demir Sandık:'}</span>
+                  <span className="font-mono font-black text-lg text-emerald-300 tracking-widest">{room.containerCode}</span>
+                </div>
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-slate-300">Çıkış Kapısı:</span>
+                  <span className="font-mono font-black text-lg text-amber-300 tracking-widest">{room.doorCode}</span>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-300">İstediğin Odaya Geç (1–{TOTAL_ESCAPE_ROOMS})</div>
+                <div className="flex gap-2">
+                  <input
+                    type="number"
+                    min={1}
+                    max={TOTAL_ESCAPE_ROOMS}
+                    value={founderRoomInput}
+                    onChange={(e) => setFounderRoomInput(e.target.value)}
+                    className="flex-1 rounded-xl bg-slate-900 border border-white/20 px-3 py-2 text-sm font-bold text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = Math.max(1, Math.min(TOTAL_ESCAPE_ROOMS, Math.round(Number(founderRoomInput) || 1)));
+                      switchRoom(target);
+                      setFounderPanelOpen(false);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-extrabold cursor-pointer"
+                  >
+                    Geç
+                  </button>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      switchRoom(Math.max(1, roomId - 1));
+                      setFounderPanelOpen(false);
+                    }}
+                    className="flex-1 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold cursor-pointer"
+                  >
+                    Önceki Oda
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      switchRoom(Math.min(TOTAL_ESCAPE_ROOMS, roomId + 1));
+                      setFounderPanelOpen(false);
+                    }}
+                    className="flex-1 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold cursor-pointer"
+                  >
+                    Sonraki Oda
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInfBattery((v) => !v);
+                    setBatteryPct(100);
+                    batteryPctRef.current = 100;
+                    setFlashlightOn(true);
+                  }}
+                  className={`flex items-center justify-between px-4 py-2.5 rounded-xl border text-sm font-bold cursor-pointer ${
+                    infBattery ? 'bg-emerald-600/30 border-emerald-400 text-emerald-200' : 'bg-white/6 border-white/15 text-slate-200'
+                  }`}
+                >
+                  <span>Sınırsız Fener / Pil</span>
+                  <span>{infBattery ? 'AÇIK' : 'KAPALI'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInfLighter((v) => !v);
+                    setLighterOn(true);
+                  }}
+                  className={`flex items-center justify-between px-4 py-2.5 rounded-xl border text-sm font-bold cursor-pointer ${
+                    infLighter ? 'bg-orange-600/30 border-orange-400 text-orange-200' : 'bg-white/6 border-white/15 text-slate-200'
+                  }`}
+                >
+                  <span>Sınırsız Çakmak</span>
+                  <span>{infLighter ? 'AÇIK' : 'KAPALI'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNoclipMode((v) => !v)}
+                  className={`flex items-center justify-between px-4 py-2.5 rounded-xl border text-sm font-bold cursor-pointer ${
+                    noclipMode ? 'bg-sky-600/30 border-sky-400 text-sky-200' : 'bg-white/6 border-white/15 text-slate-200'
+                  }`}
+                >
+                  <span>Her Yere Gir (Duvarlardan Geç)</span>
+                  <span>{noclipMode ? 'AÇIK' : 'KAPALI'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setContainerUnlocked(true);
+                    setDoorCodeUnlocked(true);
+                    setHasKey(true);
+                    setFounderPanelOpen(false);
+                    showToast('Kasa, anahtar ve çıkış kapısı anında açıldı!');
+                  }}
+                  className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-extrabold cursor-pointer"
+                >
+                  <KeyRound className="w-4 h-4" />
+                  <span>Odayı Anında Aç (Anahtar + Kapı)</span>
+                </button>
+              </div>
+              <div className="text-[11px] text-slate-400 text-center">
+                Açmak / kapatmak için Enter altındaki Sağ Shift tuşuna bas.
+              </div>
             </div>
           </div>
         </div>

@@ -1,7 +1,7 @@
 {
   "name": "novaplay-launcher",
   "private": true,
-  "version": "2.0.0",
+  "version": "3.0.0",
   "description": "NovaPlay Launcher — 4 oyunluk masaüstü ve web oyun başlatıcısı",
   "author": {
     "name": "NovaPlay Launcher",

@@ -901,4 +901,52 @@ export function buildHandheldLighter(): {
   return { group, capPivot, flame };
 }
 
+/** Glowing wall/floor battery charging dock that refills flashlight to 100%. */
+export function buildChargerStation(): { group: THREE.Group; glow: THREE.Mesh } {
+  const group = new THREE.Group();
+  const housing = new THREE.Mesh(
+    new THREE.BoxGeometry(0.62, 1.38, 0.36),
+    mkSteel(0.32)
+  );
+  housing.position.y = 0.69;
+  housing.castShadow = true;
+  group.add(housing);
 
+  const screen = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.4, 0.56),
+    new THREE.MeshStandardMaterial({
+      color: 0x064e3b,
+      emissive: 0x10b981,
+      emissiveIntensity: 1.5,
+      roughness: 0.2,
+    })
+  );
+  screen.position.set(0, 0.9, 0.185);
+  group.add(screen);
+
+  const base = new THREE.Mesh(
+    new THREE.BoxGeometry(0.76, 0.12, 0.54),
+    mkStd(0x1f2937, 0.48, 0.65)
+  );
+  base.position.y = 0.06;
+  group.add(base);
+
+  const glow = new THREE.Mesh(
+    new THREE.RingGeometry(0.42, 0.56, 24),
+    new THREE.MeshBasicMaterial({
+      color: 0x34d399,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.78,
+    })
+  );
+  glow.rotation.x = -Math.PI / 2;
+  glow.position.y = 0.025;
+  group.add(glow);
+
+  const light = new THREE.PointLight(0x34d399, 1.6, 5.5, 2);
+  light.position.set(0, 0.95, 0.45);
+  group.add(light);
+
+  return { group, glow };
+}

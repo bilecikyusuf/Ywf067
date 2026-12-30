@@ -80,12 +80,24 @@ export interface LauncherGameEntry {
 }
 
 export const LAUNCHER_BRAND = 'NovaPlay Launcher';
-export const LAUNCHER_VERSION = '2.0.0';
+export const LAUNCHER_VERSION = '3.0.0';
 
 export const GLOBAL_PATCH_NOTES: GamePatchNote[] = [
   {
-    version: '2.0.0',
+    version: '3.0.0',
     date: 'Güncel Sürüm',
+    title: 'Dev 3.0.0 Güncellemesi: Altınlar, Trambolin, Mini Harita, Sandıklar & Profil Hub',
+    items: [
+      'Serbest Dünya 3D: Haritaya toplanabilir 12 dönen altın (45 sn sonra yeniden doğar), meydanda Süper Zıplama Pedi (Trambolin), araba Nitro + Korna, Mini Yarış Pisti, 60 sn Blok İnşaat Yarışması, canlı yağmur/kar hava durumu, hızlı seyahat ve yeni ada açıldığında otomatik havai fişek kutlaması eklendi.',
+      'Serbest Dünya 3D Ev İçleri: Yemek masası/sandalye takımı ve TV ünitesi eklendi; TV, masa ve koltuk etkileşimleri ödül veriyor.',
+      'Sayı Krallığı 3D: Büyük Dükkan Evi stüdyo kalitesinde PBR dokular ve dekorlarla yenilendi. Günlük Hazine Sandığı, 100 dünyanın her biri için ayrı Dünya Hazinesi, sol üstte hızlı geçiş çubuğu (Meydan / Dükkan / Portal), Kombo hasar çarpanı ve 100. Dünya Final Boss gösterisi eklendi.',
+      'Kilitli Oda (BETA): Canlı Oda Krokisi (mini harita), hızlanan nabız (BPM) göstergesi, pil dolduran Şarj İstasyonu, kırmızı ışıklı Alarm Tuzağı, koşu enerjisi (Stamina), düşük pil gerilim efekti, oda hikâye notları ve co-op ipucu paylaşımı eklendi.',
+      'Sayı Arenası & NovaPlay Launcher: Sayı Arenası’na maçta 1 kez +5sn Joker butonu eklendi. Başlatıcıya “Bugün Ne Oynasam?” rastgele oyun seçici, Avatar Seçici, Günlük Şans Çarkı, Başarımlar, Haftalık Sıralama, 1v1 Düello daveti ve 3 tema (Gece / Okyanus / Alev) eklendi.',
+    ],
+  },
+  {
+    version: '2.0.0',
+    date: 'Önceki Sürüm',
     title: '0’dan Karakterler, Ada Evleri & Köprü Düzeltmesi, Kilitli Oda BETA',
     items: [
       'Sayı Krallığı ve Serbest Dünya’daki tüm oyuncu, bilge, düşman, yoldaş ve sevimli hayvan karakterleri sıfırdan yeniden modellendi.',
@@ -185,8 +197,17 @@ export const LAUNCHER_GAMES: LauncherGameEntry[] = [
     ],
     patchNotes: [
       {
-        version: '1.8.0',
+        version: '3.0.0',
         date: 'Güncel Sürüm',
+        title: '+5sn Zaman Jokeri & NovaPlay Entegrasyonu',
+        items: [
+          'Tek kişilik yarışmaya maçta bir kez kullanılabilen +5sn Zaman Dondurma Jokeri eklendi.',
+          'NovaPlay ana menüde rastgele oyun seçici ve 1v1 düello daveti ile doğrudan açılma desteği eklendi.',
+        ],
+      },
+      {
+        version: '1.8.0',
+        date: 'Önceki Sürüm',
         title: 'Doğrudan Kısayol & Çevrimdışı Görsel Düzeltmesi',
         items: [
           'Kurulduğunda NovaPlay olmadan doğrudan açan masaüstü kısayolu desteği eklendi.',
@@ -276,8 +297,19 @@ export const LAUNCHER_GAMES: LauncherGameEntry[] = [
     ],
     patchNotes: [
       {
-        version: '1.8.0',
+        version: '3.0.0',
         date: 'Güncel Sürüm',
+        title: 'PBR Dükkan İçi, Dünya Hazineleri, Hızlı Geçiş & Final Boss',
+        items: [
+          'Büyük Dükkan Evi stüdyo aydınlatması, yeni ahşap zemin, tablolar, halı, bitkiler ve parlak zırh/silah reyonlarıyla yenilendi.',
+          '100 dünyanın her biri için ayrı Dünya Hazinesi sandığı ve her gün açılabilen Günlük Hazine Sandığı eklendi.',
+          'Sol üste tek tıkla çalışan Meydan / Dükkan / Portal hızlı geçiş çubuğu eklendi.',
+          'Savaşlarda yükselen Kombo hasar çarpanı ve 100. Dünya Final Boss özel açılış gösterisi eklendi.',
+        ],
+      },
+      {
+        version: '1.8.0',
+        date: 'Önceki Sürüm',
         title: 'Doğrudan Kısayol & Çevrimdışı Görsel Düzeltmesi',
         items: [
           'Kurulduğunda doğrudan masaüstü kısayolu oluşturma desteği eklendi.',
@@ -373,8 +405,19 @@ export const LAUNCHER_GAMES: LauncherGameEntry[] = [
     ],
     patchNotes: [
       {
-        version: '1.8.0',
+        version: '3.0.0',
         date: 'Güncel Sürüm',
+        title: 'Altınlar, Trambolin, Nitro, Yarış Pisti & Hava Durumu',
+        items: [
+          'Haritada toplanabilir 12 dönen altın (45 sn sonra yeniden doğar) ve meydanda Süper Zıplama Pedi (Trambolin) eklendi.',
+          'Arabalara Nitro (Shift), Korna (H) ve 6 kapılı Mini Yarış Pisti + rekor kaydı eklendi.',
+          '60 sn Blok İnşaat Yarışması, canlı Güneşli / Yağmurlu / Karlı hava durumu ve Hızlı Seyahat menüsü eklendi.',
+          'Evlerin içine TV ünitesi, yemek takımı ve ödüllü etkileşimler eklendi; her yeni ada açılışında otomatik havai fişekler patlar.',
+        ],
+      },
+      {
+        version: '1.8.0',
+        date: 'Önceki Sürüm',
         title: 'Doğrudan Kısayol & Çevrimdışı Görsel Düzeltmesi',
         items: [
           'Kurulduğunda doğrudan masaüstü kısayolu oluşturma desteği eklendi.',
@@ -458,8 +501,19 @@ export const LAUNCHER_GAMES: LauncherGameEntry[] = [
     ],
     patchNotes: [
       {
-        version: '2.0.0',
+        version: '3.0.0',
         date: 'Güncel Sürüm (BETA)',
+        title: 'Canlı Mini Harita, Nabız (BPM), Şarj İstasyonu & Tuzak Alarmı',
+        items: [
+          'Sağ üste oyuncu yön okunu, kapıyı, şarj istasyonunu ve tuzağı gösteren canlı Oda Krokisi (mini harita) eklendi.',
+          'Pil azaldığında veya tuzağa basıldığında yükselen canlı nabız (BPM) göstergesi eklendi.',
+          'Fener pilini %100 dolduran Şarj İstasyonu, zeminde Alarm Tuzağı, koşu enerjisi (Stamina) ve düşük pil gerilim efekti eklendi.',
+          'Her oda için okunabilir hikâye notları ve çevrimiçi co-op ipucu paylaşım butonu eklendi.',
+        ],
+      },
+      {
+        version: '2.0.0',
+        date: 'Önceki Sürüm (BETA)',
         title: 'BETA: Değişen Koridor & Odalar, Fener ve Çakmak',
         items: [
           'Her oda artık farklı mimariye sahip: uzun koridor, L-koridor, çift odalı suit, yüksek salon ve yan oylu oda.',

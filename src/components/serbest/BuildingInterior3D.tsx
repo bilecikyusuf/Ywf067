@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
+  Armchair,
   ArrowLeft,
   ArrowUp,
   BedDouble,
@@ -13,6 +14,8 @@ import {
   Shirt,
   Sparkles,
   Trophy,
+  Tv,
+  UtensilsCrossed,
 } from 'lucide-react';
 import { buildHero3D } from '../rpg/world3d/builders';
 import { applyBoxWorldUVs } from '../rpg/world3d/pbrTextures';
@@ -21,6 +24,7 @@ import {
   buildBookshelf3D,
   buildChalkboard3D,
   buildCozyBed3D,
+  buildDiningSet3D,
   buildFramedPainting3D,
   buildInteriorWindow3D,
   buildPatternedRug3D,
@@ -28,6 +32,7 @@ import {
   buildSofaAndTable3D,
   buildStudyDesk3D,
   buildTrampoline3D,
+  buildTvUnit3D,
   buildWardrobe3D,
   makeInteriorFloorTextures,
 } from './interiorModels3D';
@@ -66,6 +71,7 @@ interface BuildingInterior3DProps {
   onOpenGarage: () => void;
   onOpenQuests: () => void;
   onOpenAdmin: () => void;
+  onHomeBonus?: (reward: { coins?: number; xp?: number }) => void;
   onUpdateHouse: (
     patch: Partial<
       Pick<
@@ -78,7 +84,7 @@ interface BuildingInterior3DProps {
 }
 
 interface InteractZone {
-  id: 'door' | 'bed' | 'wardrobe' | 'trampoline' | 'decor' | 'quiz' | 'quests' | 'garage' | 'admin';
+  id: 'door' | 'bed' | 'wardrobe' | 'trampoline' | 'decor' | 'quiz' | 'quests' | 'garage' | 'admin' | 'tv' | 'dining' | 'sofa';
   label: string;
   x: number;
   z: number;
@@ -114,6 +120,7 @@ export function BuildingInterior3D({
   onOpenGarage,
   onOpenQuests,
   onOpenAdmin,
+  onHomeBonus,
   onUpdateHouse,
   onExit,
 }: BuildingInterior3DProps) {
@@ -223,6 +230,18 @@ export function BuildingInterior3D({
     } else if (z.id === 'admin') {
       playTapSound(soundEnabledRef.current);
       onOpenAdmin();
+    } else if (z.id === 'tv') {
+      playTapSound(soundEnabledRef.current);
+      onHomeBonus?.({ coins: 5, xp: 4 });
+      flash('Oyun köşesinde keyif yaptın! +5 Altın');
+    } else if (z.id === 'dining') {
+      playTapSound(soundEnabledRef.current);
+      onHomeBonus?.({ coins: 4, xp: 3 });
+      flash('Lezzetli atıştırmalık! Enerjin yenilendi +4 Altın');
+    } else if (z.id === 'sofa') {
+      playSleepSound(soundEnabledRef.current);
+      onHomeBonus?.({ coins: 3, xp: 2 });
+      flash('Koltukta dinlendin! +3 Altın');
     }
   };
 
@@ -456,6 +475,23 @@ export function BuildingInterior3D({
       sofaSet.rotation.y = Math.PI / 2;
       sofaSet.position.set(-4.85, 0, 1.85);
       scene.add(sofaSet);
+      addMarkerRing(-3.5, 1.85, '#8b5cf6');
+      zones.push({ id: 'sofa', label: 'Koltukta Dinlen', x: -3.5, z: 1.85, radius: 1.7, color: '#8b5cf6' });
+
+      // TV / Gaming corner facing the sofa
+      const tvUnit = buildTvUnit3D();
+      tvUnit.rotation.y = -Math.PI / 2;
+      tvUnit.position.set(-0.9, 0, 3.85);
+      scene.add(tvUnit);
+      addMarkerRing(-1.6, 3.25, '#0284c7');
+      zones.push({ id: 'tv', label: 'TV & Oyun Köşesi', x: -1.6, z: 3.25, radius: 1.7, color: '#0284c7' });
+
+      // Cozy oak dining table set (right middle)
+      const dining = buildDiningSet3D();
+      dining.position.set(2.4, 0, -0.4);
+      scene.add(dining);
+      addMarkerRing(2.4, 0.9, '#ea580c');
+      zones.push({ id: 'dining', label: 'Yemek Masası (Atıştır)', x: 2.4, z: 0.9, radius: 1.7, color: '#ea580c' });
 
       // Side bookshelf & wall art on right wall
       const shelf = buildBookshelf3D();
@@ -886,6 +922,9 @@ export function BuildingInterior3D({
     if (id === 'quiz') return <Trophy className="w-5 h-5" />;
     if (id === 'quests') return <ScrollText className="w-5 h-5" />;
     if (id === 'garage') return <Car className="w-5 h-5" />;
+    if (id === 'tv') return <Tv className="w-5 h-5" />;
+    if (id === 'dining') return <UtensilsCrossed className="w-5 h-5" />;
+    if (id === 'sofa') return <Armchair className="w-5 h-5" />;
     return <Shield className="w-5 h-5" />;
   };
 

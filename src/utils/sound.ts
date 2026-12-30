@@ -427,3 +427,38 @@ export function startBossMusic(enabled: boolean) {
   triggerStep();
   bossMusicTimer = window.setInterval(triggerStep, 205); // ~146 BPM urgency!
 }
+
+export function playCarHornSound(enabled: boolean) {
+  if (!enabled) return;
+  playTone(392, 0.24, 'sawtooth', 0.055, 0, 390, 0.02);
+  playTone(493.88, 0.24, 'sawtooth', 0.055, 0, 492, 0.02);
+  playTone(392, 0.16, 'sawtooth', 0.05, 0.28, 390, 0.02);
+  playTone(493.88, 0.16, 'sawtooth', 0.05, 0.28, 492, 0.02);
+}
+
+export function playNitroSound(enabled: boolean) {
+  if (!enabled) return;
+  playNoise(0.35, 1600, 'bandpass', 0.09, 0, 1.4, 3400);
+  playTone(180, 0.34, 'sawtooth', 0.045, 0, 460, 0.02);
+}
+
+export function playTrapAlarmSound(enabled: boolean) {
+  if (!enabled) return;
+  playNoise(0.22, 2400, 'highpass', 0.09, 0, 2.0, 900);
+  playTone(620, 0.14, 'square', 0.06, 0, 310, 0.01);
+  playTone(420, 0.18, 'square', 0.06, 0.14, 190, 0.01);
+}
+
+export function playChestOpenSound(enabled: boolean) {
+  if (!enabled) return;
+  const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51];
+  notes.forEach((f, i) => {
+    playTone(f, 0.28, 'triangle', 0.07, i * 0.055, f * 1.01, 0.01);
+  });
+}
+
+export function playRaceBeepSound(enabled: boolean, go = false) {
+  if (!enabled) return;
+  playTone(go ? 880 : 440, go ? 0.34 : 0.14, 'triangle', 0.08, 0, go ? 920 : 440, 0.01);
+}
+

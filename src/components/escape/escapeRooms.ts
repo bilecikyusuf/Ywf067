@@ -604,3 +604,49 @@ export function getEscapeRoom(roomId: number): EscapeRoomDef {
   const clamped = Math.max(1, Math.min(TOTAL_ESCAPE_ROOMS, Math.round(roomId)));
   return ESCAPE_ROOMS[clamped - 1];
 }
+
+export function getRoomStoryNote(roomId: number): { title: string; body: string } {
+  const room = getEscapeRoom(roomId);
+  const tier = room.chapter.id;
+  const templates: Record<number, string[]> = {
+    1: [
+      `Tozlu defterin köşesinde şöyle yazıyor: "Kütüphaneci son anahtarı sakladığında saat durmuştu. Oda ${room.id}, sayıları sıraya dizene kadar sessiz kalacak."`,
+      `"Raflardaki eski işaretler rastgele değil. Kasanın kilidini açan akıl, koridorun sonundaki kapıyı da görür."`,
+    ],
+    2: [
+      `"Simyacıların son deneyi başarısız oldu ama hesapları doğruydu. Oda ${room.id} içindeki buharlar yalnızca doğru şifreyle dağılır."`,
+      `"Masadaki mavi şişe soğuk değil; yıllardır bekleyen bir kilidin izini taşıyor."`,
+    ],
+    3: [
+      `"Her dişli tıkırtısı bir saniyeyi değil, bir ipucunu sayar. Saatçinin bıraktığı notta tek bir kural var: acele etme."`,
+    ],
+    4: [
+      `"Koğuşun lambaları neden titriyor? Yerdeki kırmızı tuzak sensörlerine basmadan ilerle, ses yankılanırsa gölge uyanır."`,
+    ],
+    5: [
+      `"Mahzenin duvarlarına kazınmış çizgiler önceki ziyaretçilerin izleri. Çakmağını yüksekte tut; karanlıkta hiçbir şey göründüğü gibi değil."`,
+    ],
+    6: [
+      `"Gözlemevindeki mercek hâlâ kuzeye bakıyor. Yıldızların açısı yerine sayıların toplamına odaklan."`,
+    ],
+    7: [
+      `"Şarap mahzeninin serinliğinde eski bir kasa fısıltısı var. Duvar mumlarını yakarsan köşedeki notlar ortaya çıkar."`,
+    ],
+    8: [
+      `"Perde kapandığında tiyatro sahnesi bir labirente dönüştü. Oda ${room.id} alkışı değil, zekâyı ödüllendiriyor."`,
+    ],
+    9: [
+      `"Terk edilmiş koridorlarda yankılanan her adım seni çıkışa yaklaştırıyor. Şarj istasyonunu bul ve pilini dolu tut."`,
+    ],
+    10: [
+      `"Son bölüm — Oda ${room.id}. Büyük çelik kasa kapısının ardında NovaPlay'in en eski sırrı saklı. Tüm denklemleri birleştir ve çık!"`,
+    ],
+  };
+  const pool = templates[tier] ?? templates[1];
+  const body = pool[room.id % pool.length];
+  return {
+    title: `Oda ${room.id} Günlüğü · ${room.chapter.name}`,
+    body,
+  };
+}
+

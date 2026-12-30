@@ -5,6 +5,7 @@ import {
   Plus,
   RefreshCw,
   Server,
+  Swords,
   Trash2,
   User as UserIcon,
   UserPlus,
@@ -192,6 +193,34 @@ export function SocialAndServersPanel({ mode, onJoinServer }: SocialAndServersPa
       body: JSON.stringify({ slug }),
     });
     if (res.ok) void fetchAll();
+  };
+
+  const handleQuickDuel = async (friendName: string) => {
+    if (!user) {
+      setStatusMsg({ kind: 'err', text: 'Düello daveti için önce hesabına giriş yap.' });
+      return;
+    }
+    const res = await apiFetch<{ roomCode?: string; error?: string }>('/api/rooms', {
+      method: 'POST',
+      body: JSON.stringify({
+        gameType: 'sayi_kralligi',
+        roomName: `1v1 Düello · ${friendName}`,
+      }),
+    });
+    if (res.ok && res.data.roomCode) {
+      try {
+        await navigator.clipboard?.writeText(res.data.roomCode);
+      } catch {
+        // ignore clipboard denial
+      }
+      setStatusMsg({
+        kind: 'ok',
+        text: `1v1 Düello odası kuruldu! Kod: ${res.data.roomCode} (${friendName} ile paylaş)`,
+      });
+      onJoinServer('oyun-2', res.data.roomCode);
+    } else {
+      setStatusMsg({ kind: 'err', text: res.data.error || 'Düello odası kurulamadı.' });
+    }
   };
 
   const handleCreateServer = async (e: React.FormEvent) => {
@@ -428,6 +457,15 @@ export function SocialAndServersPanel({ mode, onJoinServer }: SocialAndServersPa
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => void handleQuickDuel(f.displayName)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-[11px] font-extrabold text-slate-950 cursor-pointer"
+                        title="1v1 Düello odası kur"
+                      >
+                        <Swords className="w-3 h-3" />
+                        <span>Düello</span>
+                      </button>
                       {f.roomCode && (
                         <button
                           type="button"

@@ -6,11 +6,14 @@ import {
   ArrowLeft,
   ArrowUp,
   Car,
+  CloudRain,
   Coins,
+  Compass,
   Crown,
   DoorOpen,
   Eye,
   Feather,
+  Flag,
   Flame,
   Hammer,
   MapPin,
@@ -19,11 +22,14 @@ import {
   RotateCcw,
   ScrollText,
   Shirt,
+  Snowflake,
   Sun,
   Sunrise,
+  Timer,
   Trash2,
   Trophy,
   User as UserIcon,
+  Volume2,
   Wifi,
   Zap,
 } from 'lucide-react';
@@ -61,14 +67,18 @@ import { PETS, computeHeroStats } from '../../types/rpg';
 import {
   playBlockBreakSound,
   playBlockPlaceSound,
+  playCarHornSound,
   playCarStartSound,
   playCoinSound,
   playCorrectSound,
   playEquipSound,
   playJumpSound,
   playLevelUpSound,
+  playNitroSound,
+  playRaceBeepSound,
   playTapSound,
   playTeleportSound,
+  playTrampolineSound,
   playWhooshSound,
 } from '../../utils/sound';
 import { useOnlineRoom, type OnlinePlayerState } from '../../hooks/useOnlineRoom';
@@ -188,6 +198,8 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
   const [tool, setTool] = useState<ToolMode>('walk');
   const [selectedColor, setSelectedColor] = useState<string>(BLOCK_PALETTE[0].hex);
   const [timeMode, setTimeMode] = useState<TimeMode>('day');
+  const [weather, setWeather] = useState<'clear' | 'rain' | 'snow'>('clear');
+  const [travelMenuOpen, setTravelMenuOpen] = useState(false);
   const [fastMode, setFastMode] = useState(false);
   const [camMode, setCamMode] = useState<'tps' | 'fps' | 'top'>('tps');
   const [pointerLocked, setPointerLocked] = useState(false);
@@ -199,6 +211,32 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
   const [toast, setToast] = useState<string | null>(null);
   const [nearby, setNearby] = useState<NearbyPrompt | null>(null);
   const [webglError, setWebglError] = useState(false);
+
+  // Mini Race Track & Block Building Contest state
+  const [nitroActive, setNitroActive] = useState(false);
+  const [raceStatus, setRaceStatus] = useState<'idle' | 'countdown' | 'racing'>('idle');
+  const [raceCountdown, setRaceCountdown] = useState(3);
+  const [raceCpIndex, setRaceCpIndex] = useState(0);
+  const [raceTimeSec, setRaceTimeSec] = useState(0);
+  const [raceBestSec, setRaceBestSec] = useState<number | null>(() => {
+    try {
+      const v = Number(window.localStorage.getItem('serbest_race_best_v1'));
+      return Number.isFinite(v) && v > 0 ? v : null;
+    } catch {
+      return null;
+    }
+  });
+  const [buildActive, setBuildActive] = useState(false);
+  const [buildTimeLeft, setBuildTimeLeft] = useState(60);
+  const [buildPlaced, setBuildPlaced] = useState(0);
+  const [buildBest, setBuildBest] = useState<number>(() => {
+    try {
+      const v = Number(window.localStorage.getItem('serbest_build_best_v1'));
+      return Number.isFinite(v) && v > 0 ? v : 0;
+    } catch {
+      return 0;
+    }
+  });
 
   // Active modals
   const [activeModal, setActiveModal] = useState<
@@ -287,6 +325,21 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
   const effectiveAvatarRef = useRef(effectiveAvatar);
   const pausedRef = useRef(false);
   const soundEnabledRef = useRef(settings.soundEnabled);
+  const nitroRef = useRef(false);
+  const lastNitroSfxRef = useRef(0);
+  const raceStatusRef = useRef<'idle' | 'countdown' | 'racing'>('idle');
+  const raceCpRef = useRef(0);
+  const raceStartMsRef = useRef(0);
+  const buildActiveRef = useRef(false);
+  const buildPlacedRef = useRef(0);
+  const onRaceCheckpointRef = useRef<() => void>(() => {});
+  const onBlockContestPlaceRef = useRef<() => void>(() => {});
+  const onCoinPickupRef = useRef<() => void>(() => {});
+  const onBounceRef = useRef<() => void>(() => {});
+  const fireHornRef = useRef<() => void>(() => {});
+  const fireWorkRef = useRef<() => void>(() => {});
+  const weatherRef = useRef<'clear' | 'rain' | 'snow'>('clear');
+  weatherRef.current = weather;
 
   toolRef.current = tool;
   colorRef.current = selectedColor;
@@ -306,6 +359,9 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
   const anyOverlayOpen = Boolean(activeModal || interiorBuilding || quizState);
   pausedRef.current = anyOverlayOpen;
   soundEnabledRef.current = settings.soundEnabled;
+  raceStatusRef.current = raceStatus;
+  raceCpRef.current = raceCpIndex;
+  buildActiveRef.current = buildActive;
 
   useEffect(() => {
     if ((camMode !== 'fps' || anyOverlayOpen) && typeof document !== 'undefined' && document.pointerLockElement) {
@@ -321,6 +377,185 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
     setToast(msg);
     window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2600);
   };
+
+  const triggerHorn = () => {
+    playCarHornSound(soundEnabledRef.current);
+    flashToast('Düt düüüt!');
+  };
+  fireHornRef.current = triggerHorn;
+
+  const celebrateIslandUnlock = () => {
+    const fireWave = () => {
+      fireWorkRef.current();
+      playWhooshSound(soundEnabledRef.current);
+    };
+    fireWave();
+    window.setTimeout(fireWave, 380);
+    window.setTimeout(fireWave, 760);
+  };
+
+  const cycleWeather = () => {
+    setWeather((prev) => {
+      const next = prev === 'clear' ? 'rain' : prev === 'rain' ? 'snow' : 'clear';
+      flashToast(
+        next === 'rain'
+          ? 'Yağmur başladı!'
+          : next === 'snow'
+          ? 'Kar yağıyor!'
+          : 'Hava açıldı!'
+      );
+      return next;
+    });
+  };
+
+  const triggerNitroBurst = (on: boolean) => {
+    nitroRef.current = on;
+    setNitroActive(on);
+    if (on && inCarRef.current && Date.now() - lastNitroSfxRef.current > 650) {
+      lastNitroSfxRef.current = Date.now();
+      playNitroSound(soundEnabledRef.current);
+    }
+  };
+
+  const startRace = () => {
+    if (raceStatus !== 'idle') {
+      setRaceStatus('idle');
+      setRaceCpIndex(0);
+      setRaceTimeSec(0);
+      flashToast('Yarış iptal edildi.');
+      return;
+    }
+    setRaceCpIndex(0);
+    setRaceTimeSec(0);
+    setRaceCountdown(3);
+    setRaceStatus('countdown');
+    playRaceBeepSound(soundEnabledRef.current, false);
+    if (!inCar) {
+      setInCar(true);
+      playCarStartSound(soundEnabledRef.current);
+    }
+    teleportRef.current?.(25, 0, 0.1);
+    flashToast('Yarış başlıyor! Hazır ol!');
+  };
+
+  const startBuildContest = () => {
+    if (buildActive) {
+      setBuildActive(false);
+      flashToast('İnşaat yarışması durduruldu.');
+      return;
+    }
+    buildPlacedRef.current = 0;
+    setBuildPlaced(0);
+    setBuildTimeLeft(60);
+    setBuildActive(true);
+    setTool('place');
+    playRaceBeepSound(soundEnabledRef.current, true);
+    flashToast('60 saniye başladı! Mümkün olduğunca çok blok yerleştir!');
+  };
+
+  onBlockContestPlaceRef.current = () => {
+    if (!buildActiveRef.current) return;
+    buildPlacedRef.current += 1;
+    setBuildPlaced(buildPlacedRef.current);
+  };
+
+  onRaceCheckpointRef.current = () => {
+    const next = raceCpRef.current + 1;
+    if (next >= 6) {
+      const elapsed = Number(((performance.now() - raceStartMsRef.current) / 1000).toFixed(2));
+      setRaceStatus('idle');
+      setRaceCpIndex(0);
+      setRaceTimeSec(elapsed);
+      playLevelUpSound(soundEnabledRef.current);
+      const isRecord = raceBestSec === null || elapsed < raceBestSec;
+      if (isRecord) {
+        setRaceBestSec(elapsed);
+        try {
+          window.localStorage.setItem('serbest_race_best_v1', String(elapsed));
+        } catch {
+          // ignore
+        }
+      }
+      serbest.grantReward({ coins: isRecord ? 150 : 90, xp: 40 });
+      flashToast(
+        isRecord
+          ? `YENİ REKOR! ${elapsed}s · +150 Altın`
+          : `Yarış bitti! ${elapsed}s · +90 Altın`
+      );
+    } else {
+      setRaceCpIndex(next);
+      playRaceBeepSound(soundEnabledRef.current, false);
+    }
+  };
+
+  onCoinPickupRef.current = () => {
+    serbest.grantReward({ coins: 10, xp: 5 });
+    flashToast('Altın toplandı! +10 Altın · +5 XP');
+  };
+
+  onBounceRef.current = () => {
+    flashToast('Süper Zıplama!');
+  };
+
+  // Race countdown & timer
+  useEffect(() => {
+    if (raceStatus === 'countdown') {
+      const id = window.setInterval(() => {
+        setRaceCountdown((c) => {
+          if (c <= 1) {
+            window.clearInterval(id);
+            playRaceBeepSound(soundEnabledRef.current, true);
+            raceStartMsRef.current = performance.now();
+            setRaceStatus('racing');
+            return 0;
+          }
+          playRaceBeepSound(soundEnabledRef.current, false);
+          return c - 1;
+        });
+      }, 900);
+      return () => window.clearInterval(id);
+    }
+    if (raceStatus === 'racing') {
+      const id = window.setInterval(() => {
+        setRaceTimeSec(Number(((performance.now() - raceStartMsRef.current) / 1000).toFixed(1)));
+      }, 100);
+      return () => window.clearInterval(id);
+    }
+  }, [raceStatus]);
+
+  // 60s Block building contest timer
+  useEffect(() => {
+    if (!buildActive) return;
+    const id = window.setInterval(() => {
+      setBuildTimeLeft((t) => {
+        if (t <= 1) {
+          window.clearInterval(id);
+          setBuildActive(false);
+          const placed = buildPlacedRef.current;
+          const isBest = placed > buildBest;
+          if (isBest) {
+            setBuildBest(placed);
+            try {
+              window.localStorage.setItem('serbest_build_best_v1', String(placed));
+            } catch {
+              // ignore
+            }
+          }
+          const rewardCoins = Math.max(10, placed * 6 + (isBest ? 40 : 0));
+          serbest.grantReward({ coins: rewardCoins, xp: placed * 3 });
+          playLevelUpSound(soundEnabledRef.current);
+          flashToast(
+            isBest
+              ? `İnşaat rekoru! ${placed} blok · +${rewardCoins} Altın`
+              : `Süre doldu! ${placed} blok · +${rewardCoins} Altın`
+          );
+          return 0;
+        }
+        return t - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [buildActive, buildBest, serbest]);
 
   // Mirror shared Firestore blocks when in an online room
   useEffect(() => {
@@ -1173,6 +1408,117 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
     carBuilt.group.visible = inCarRef.current;
     scene.add(carBuilt.group);
 
+    // 6 glowing torus checkpoints circling the island for the Mini Yarış Pisti!
+    const racePts = Array.from({ length: 6 }, (_, i) => {
+      const a = (i / 6) * Math.PI * 2;
+      return { x: Math.cos(a) * 25, z: Math.sin(a) * 25, rot: -a + Math.PI / 2 };
+    });
+    const raceGroup = new THREE.Group();
+    const raceRingMeshes: THREE.Mesh[] = [];
+    racePts.forEach((pt, idx) => {
+      const mat = new THREE.MeshStandardMaterial({
+        color: idx === 0 ? '#facc15' : '#38bdf8',
+        emissive: idx === 0 ? '#f59e0b' : '#0284c7',
+        emissiveIntensity: 1.2,
+        roughness: 0.25,
+      });
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.22, 10, 28), mat);
+      ring.position.set(pt.x, 2.5, pt.z);
+      ring.rotation.y = pt.rot;
+      raceGroup.add(ring);
+      raceRingMeshes.push(ring);
+    });
+    raceGroup.visible = false;
+    scene.add(raceGroup);
+
+    // 3D Weather particles (Rain & Snow) centered on the player
+    const WEATHER_COUNT = 260;
+    const weatherPositions = new Float32Array(WEATHER_COUNT * 3);
+    for (let i = 0; i < WEATHER_COUNT; i += 1) {
+      weatherPositions[i * 3] = (Math.random() - 0.5) * 44;
+      weatherPositions[i * 3 + 1] = Math.random() * 22;
+      weatherPositions[i * 3 + 2] = (Math.random() - 0.5) * 44;
+    }
+    const weatherGeo = new THREE.BufferGeometry();
+    weatherGeo.setAttribute('position', new THREE.BufferAttribute(weatherPositions, 3));
+    const weatherMat = new THREE.PointsMaterial({
+      color: '#bae6fd',
+      size: 0.24,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    });
+    const weatherPoints = new THREE.Points(weatherGeo, weatherMat);
+    weatherPoints.visible = false;
+    scene.add(weatherPoints);
+
+    fireWorkRef.current = () => {
+      const palette = ['#facc15', '#38bdf8', '#f43f5e', '#a855f7', '#34d399', '#fb923c'];
+      for (let w = 0; w < 3; w += 1) {
+        const fx = playerPos.x + (w - 1) * 6 + (Math.random() - 0.5) * 4;
+        const fy = playerPos.y + 9 + Math.random() * 5;
+        const fz = playerPos.z - 5 + (Math.random() - 0.5) * 6;
+        const col = palette[(w + Math.floor(Math.random() * palette.length)) % palette.length];
+        spawnBurst(fx, fy, fz, col, 14);
+      }
+    };
+
+    // 12 Collectible Spinning Golden Coins scattered across plaza, roads, beach, and pier
+    const coinCoords: Array<[number, number]> = [
+      [11, 2], [-11, 2], [2, 14], [-2, -14],
+      [20, 12], [-20, 12], [22, -12], [-22, -12],
+      [0, 27], [16, 28], [-16, 28], [0, -28],
+    ];
+    const coinGeo = new THREE.CylinderGeometry(0.46, 0.46, 0.12, 16);
+    coinGeo.rotateX(Math.PI / 2);
+    const coinMat = new THREE.MeshStandardMaterial({
+      color: '#facc15',
+      emissive: '#d97706',
+      emissiveIntensity: 0.45,
+      metalness: 0.85,
+      roughness: 0.2,
+    });
+    const worldCoins: Array<{ mesh: THREE.Mesh; x: number; z: number; respawnAt: number; phase: number }> = coinCoords.map(
+      ([cx, cz], idx) => {
+        const mesh = new THREE.Mesh(coinGeo, coinMat);
+        mesh.position.set(cx, 1.15, cz);
+        mesh.castShadow = true;
+        scene.add(mesh);
+        return { mesh, x: cx, z: cz, respawnAt: 0, phase: idx * 0.55 };
+      }
+    );
+
+    // Super Bounce Pad / Trampoline on the plaza
+    const bouncePos = new THREE.Vector3(8.5, 0.06, 11.5);
+    const bounceGroup = new THREE.Group();
+    bounceGroup.position.copy(bouncePos);
+    const bounceBaseGeo = new THREE.CylinderGeometry(1.75, 1.95, 0.26, 24);
+    const bounceBaseMat = new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.5, metalness: 0.4 });
+    const bouncePadGeo = new THREE.CylinderGeometry(1.45, 1.45, 0.12, 24);
+    const bouncePadMat = new THREE.MeshStandardMaterial({
+      color: '#22d3ee',
+      emissive: '#06b6d4',
+      emissiveIntensity: 0.9,
+      roughness: 0.22,
+    });
+    const bounceRingGeo = new THREE.TorusGeometry(1.62, 0.11, 10, 32);
+    const bounceRingMat = new THREE.MeshStandardMaterial({
+      color: '#67e8f9',
+      emissive: '#0891b2',
+      emissiveIntensity: 1.2,
+      roughness: 0.2,
+    });
+    const bounceBase = new THREE.Mesh(bounceBaseGeo, bounceBaseMat);
+    bounceBase.position.y = 0.13;
+    const bouncePad = new THREE.Mesh(bouncePadGeo, bouncePadMat);
+    bouncePad.position.y = 0.28;
+    const bounceRing = new THREE.Mesh(bounceRingGeo, bounceRingMat);
+    bounceRing.rotation.x = Math.PI / 2;
+    bounceRing.position.y = 0.34;
+    bounceGroup.add(bounceBase, bouncePad, bounceRing);
+    scene.add(bounceGroup);
+    let bounceCooldown = 0;
+
     teleportRef.current = (tx: number, tz: number, ty?: number) => {
       const nextY = typeof ty === 'number' && Number.isFinite(ty) ? THREE.MathUtils.clamp(ty, 0, 85) : 0.1;
       playerPos.set(THREE.MathUtils.clamp(tx, -255, 255), nextY, THREE.MathUtils.clamp(tz, -255, 255));
@@ -1211,13 +1557,22 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
         e.preventDefault();
         if (k === ' ' && !(isAdminRef.current && flyModeRef.current)) jumpQueuedRef.current = true;
         else keys.add(k);
-      } else if (k === 'shift') sprintRef.current = true;
+      } else if (k === 'shift') {
+        sprintRef.current = true;
+        if (inCarRef.current) triggerNitroBurst(true);
+      } else if (k === 'h' && inCarRef.current) {
+        e.preventDefault();
+        fireHornRef.current();
+      }
     };
     const onKeyUp = (e: KeyboardEvent) => {
       if (typeof e.key !== 'string') return;
       const k = e.key.toLowerCase();
       keys.delete(k);
-      if (k === 'shift') sprintRef.current = false;
+      if (k === 'shift') {
+        sprintRef.current = false;
+        triggerNitroBurst(false);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
@@ -1311,6 +1666,7 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
             rebuildBlocks();
             spawnBurst(gx, gy + 0.6, gz, colorRef.current, 6);
             serbest.trackQuest('q_block_5', 1);
+            onBlockContestPlaceRef.current();
             if (roomCodeRef.current) void onlinePlaceBlockRef.current(gx, gy, gz, colorRef.current);
             else saveBlocks(blocksRef.current);
             playBlockPlaceSound(soundEnabledRef.current);
@@ -1479,7 +1835,8 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
         const nz = useCamRel ? -rawX * sinY + rawZ * cosY : rawZ;
         const baseSpd = ridingCar ? carSpeedRef.current : isFlying ? 11.5 : 7.8;
         const petSpdBoost = 1 + heroPetStats.speedPct / 100;
-        const spd = (sprintRef.current ? baseSpd * 1.38 : baseSpd) * adminSpeed * petSpdBoost;
+        const usingNitro = ridingCar && (sprintRef.current || nitroRef.current);
+        const spd = (usingNitro ? baseSpd * 1.65 : sprintRef.current ? baseSpd * 1.38 : baseSpd) * adminSpeed * petSpdBoost;
         const maxBound = isFlying || isNoclip ? 260 : serbest.data.unlockedDistrict > 1 ? 250 : ISLAND_RADIUS + 4;
         const nextX = THREE.MathUtils.clamp(playerPos.x + nx * spd * dt, -maxBound, maxBound);
         const nextZ = THREE.MathUtils.clamp(playerPos.z + nz * spd * dt, -maxBound, maxBound);
@@ -1538,20 +1895,84 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
         let diff = targetYaw - playerFacing;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
-        playerFacing += diff * Math.min(1, dt * 12);
+        const turnRate = ridingCar && (sprintRef.current || nitroRef.current) ? 7.5 : 12;
+        playerFacing += diff * Math.min(1, dt * turnRate);
 
         dustCooldown -= dt;
+        const usingBoost = ridingCar && (sprintRef.current || nitroRef.current);
         if (dustCooldown <= 0 && (isFlying || ridingCar || Math.hypot(playerPos.x, playerPos.z) > ISLAND_RADIUS - 0.5)) {
-          dustCooldown = isFlying ? 0.12 : ridingCar ? 0.14 : 0.25;
+          dustCooldown = usingBoost ? 0.06 : isFlying ? 0.12 : ridingCar ? 0.14 : 0.25;
           const nearSea = Math.hypot(playerPos.x, playerPos.z) > ISLAND_RADIUS - 0.5;
           spawnBurst(
-            playerPos.x - Math.sin(playerFacing) * 1.2,
-            isFlying ? Math.max(0.2, playerPos.y) : 0.25,
-            playerPos.z - Math.cos(playerFacing) * 1.2,
-            isFlying ? '#c084fc' : nearSea ? '#38bdf8' : ridingCar ? '#facc15' : '#e2e8f0',
-            2
+            playerPos.x - Math.sin(playerFacing) * 1.25,
+            isFlying ? Math.max(0.2, playerPos.y) : 0.28,
+            playerPos.z - Math.cos(playerFacing) * 1.25,
+            usingBoost ? '#38bdf8' : isFlying ? '#c084fc' : nearSea ? '#38bdf8' : ridingCar ? '#facc15' : '#e2e8f0',
+            usingBoost ? 3 : 2
           );
         }
+      }
+
+      // Race Track Ring animation & checkpoint check
+      const showRace = raceStatusRef.current !== 'idle';
+      raceGroup.visible = showRace;
+      if (showRace) {
+        const activeIdx = raceCpRef.current;
+        raceRingMeshes.forEach((rm, idx) => {
+          rm.visible = idx === activeIdx;
+          if (idx === activeIdx) {
+            rm.rotation.z += dt * 1.8;
+            const s = 1 + Math.sin(elapsed * 5) * 0.06;
+            rm.scale.setScalar(s);
+          }
+        });
+        if (raceStatusRef.current === 'racing') {
+          const cp = racePts[activeIdx];
+          if (cp && Math.hypot(playerPos.x - cp.x, playerPos.z - cp.z) < 3.8) {
+            spawnBurst(cp.x, 1.5, cp.z, '#facc15', 10);
+            onRaceCheckpointRef.current();
+          }
+        }
+      }
+
+      // Collectible Golden Coins spin, bob, pickup, and 45s respawn
+      for (let i = 0; i < worldCoins.length; i += 1) {
+        const c = worldCoins[i];
+        if (!c.mesh.visible) {
+          if (elapsed >= c.respawnAt) {
+            c.mesh.visible = true;
+            spawnBurst(c.x, 1.15, c.z, '#fde047', 5);
+          }
+          continue;
+        }
+        c.mesh.rotation.y = elapsed * 2.6 + c.phase;
+        c.mesh.position.y = 1.15 + Math.sin(elapsed * 3 + c.phase) * 0.22;
+        if (
+          Math.hypot(playerPos.x - c.x, playerPos.z - c.z) < (ridingCar ? 2.4 : 1.75) &&
+          Math.abs(playerPos.y - 0.5) < 2.2
+        ) {
+          c.mesh.visible = false;
+          c.respawnAt = elapsed + 45;
+          spawnBurst(c.x, 1.2, c.z, '#facc15', 10);
+          playCoinSound(soundEnabledRef.current);
+          onCoinPickupRef.current();
+        }
+      }
+
+      // Super Bounce Pad / Trampoline on the plaza
+      bounceCooldown = Math.max(0, bounceCooldown - dt);
+      bounceRing.scale.setScalar(1 + Math.sin(elapsed * 4.5) * 0.05);
+      if (
+        !isFlying &&
+        bounceCooldown <= 0 &&
+        Math.hypot(playerPos.x - bouncePos.x, playerPos.z - bouncePos.z) < (ridingCar ? 2.2 : 1.65) &&
+        playerPos.y < 1.1
+      ) {
+        playerVy = ridingCar ? 14.5 : 16.0;
+        bounceCooldown = 0.75;
+        playTrampolineSound(soundEnabledRef.current);
+        spawnBurst(bouncePos.x, 0.5, bouncePos.z, '#22d3ee', 12);
+        onBounceRef.current();
       }
 
       // Compute block/ground surface directly beneath the player
@@ -1789,6 +2210,29 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
         if (c.group.position.x > 46) c.group.position.x = -46;
       }
 
+      // Live 3D Weather animation (Rain streaks or drifting Snow)
+      const wMode = weatherRef.current;
+      weatherPoints.visible = wMode !== 'clear';
+      if (wMode !== 'clear') {
+        weatherMat.color.set(wMode === 'rain' ? '#93c5fd' : '#ffffff');
+        weatherMat.size = wMode === 'rain' ? 0.22 : 0.34;
+        const posAttr = weatherGeo.getAttribute('position') as THREE.BufferAttribute;
+        const arr = posAttr.array as Float32Array;
+        const fallSpd = wMode === 'rain' ? 22 : 3.2;
+        const driftX = wMode === 'rain' ? 1.8 : 0.85;
+        for (let i = 0; i < WEATHER_COUNT; i += 1) {
+          const i3 = i * 3;
+          arr[i3 + 1] -= fallSpd * dt;
+          arr[i3] += Math.sin(elapsed * 1.4 + i) * driftX * dt;
+          if (arr[i3 + 1] < -1) {
+            arr[i3] = playerPos.x + (Math.random() - 0.5) * 44;
+            arr[i3 + 1] = playerPos.y + 18 + Math.random() * 6;
+            arr[i3 + 2] = playerPos.z + (Math.random() - 0.5) * 44;
+          }
+        }
+        posAttr.needsUpdate = true;
+      }
+
       // Smooth 3-Mode Camera (TPS Orbit · FPS Göz Bakışı · Kuş Bakışı)
       const viewMode = camModeRef.current;
       heroRig.group.visible = viewMode !== 'fps';
@@ -1866,6 +2310,16 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
       partGeo.dispose();
       starGeo.dispose();
       matCache.forEach((m) => m.dispose());
+      weatherGeo.dispose();
+      weatherMat.dispose();
+      coinGeo.dispose();
+      coinMat.dispose();
+      bounceBaseGeo.dispose();
+      bounceBaseMat.dispose();
+      bouncePadGeo.dispose();
+      bouncePadMat.dispose();
+      bounceRingGeo.dispose();
+      bounceRingMat.dispose();
       disposeObject(scene);
       renderer.dispose();
     };
@@ -2061,6 +2515,63 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
 
           <button
             type="button"
+            onClick={cycleWeather}
+            className={`inline-flex items-center gap-1 px-2.5 py-2 rounded-2xl border-2 shadow-md text-xs font-extrabold cursor-pointer ${
+              weather === 'rain'
+                ? 'bg-sky-600 border-sky-800 text-white'
+                : weather === 'snow'
+                ? 'bg-cyan-100 border-cyan-400 text-cyan-950'
+                : 'bg-white/95 border-slate-200 text-slate-700'
+            }`}
+            title="Hava Durumu (Güneşli / Yağmur / Kar)"
+          >
+            {weather === 'rain' ? (
+              <CloudRain className="w-4 h-4" />
+            ) : weather === 'snow' ? (
+              <Snowflake className="w-4 h-4" />
+            ) : (
+              <Sun className="w-4 h-4 text-amber-400" />
+            )}
+          </button>
+
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setTravelMenuOpen((v) => !v)}
+              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-2xl bg-indigo-600 hover:bg-indigo-500 border-2 border-indigo-800 shadow-md text-xs font-extrabold text-white cursor-pointer"
+              title="Hızlı Işınlanma"
+            >
+              <Compass className="w-4 h-4" />
+            </button>
+            {travelMenuOpen && (
+              <div className="absolute right-0 top-12 z-40 w-44 rounded-2xl bg-white border-2 border-slate-200 shadow-2xl p-1.5 flex flex-col gap-1 text-slate-900">
+                {[
+                  { label: 'Meydan', x: 0, z: 8 },
+                  { label: 'Evim', x: 0, z: -13 },
+                  { label: 'Okul', x: -16, z: -10 },
+                  { label: 'Araba Galerisi', x: 16, z: -10 },
+                  { label: 'İskele & Tekne', x: 0, z: 34 },
+                ].map((spot) => (
+                  <button
+                    key={spot.label}
+                    type="button"
+                    onClick={() => {
+                      teleportRef.current?.(spot.x, spot.z, 0.15);
+                      playTeleportSound(soundEnabledRef.current);
+                      setTravelMenuOpen(false);
+                      flashToast(`${spot.label} konumuna ışınlandın!`);
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-xl hover:bg-sky-50 text-xs font-extrabold cursor-pointer"
+                  >
+                    {spot.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
             onClick={() => setFastMode((f) => !f)}
             className={`inline-flex items-center gap-1 px-2.5 py-2 rounded-2xl border-2 shadow-md text-xs font-extrabold cursor-pointer ${
               fastMode ? 'bg-emerald-600 border-emerald-800 text-white' : 'bg-white/95 border-slate-200 text-slate-800'
@@ -2226,6 +2737,55 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
             <Car className="w-4 h-4" />
             <span className="hidden sm:inline">{inCar ? 'İn' : 'Araba'}</span>
           </button>
+          {inCar && (
+            <>
+              <button
+                type="button"
+                onPointerDown={() => triggerNitroBurst(true)}
+                onPointerUp={() => triggerNitroBurst(false)}
+                onPointerLeave={() => triggerNitroBurst(false)}
+                onPointerCancel={() => triggerNitroBurst(false)}
+                className={`inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-xs font-extrabold cursor-pointer touch-none ${
+                  nitroActive ? 'bg-cyan-500 text-slate-950' : 'bg-sky-100 text-sky-900 hover:bg-sky-200'
+                }`}
+                title="Nitro (Shift)"
+              >
+                <Zap className="w-4 h-4" />
+                <span className="hidden sm:inline">Nitro</span>
+              </button>
+              <button
+                type="button"
+                onClick={triggerHorn}
+                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-extrabold cursor-pointer"
+                title="Korna (H)"
+              >
+                <Volume2 className="w-4 h-4" />
+                <span className="hidden sm:inline">Korna</span>
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={startRace}
+            className={`inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-xs font-extrabold cursor-pointer ${
+              raceStatus !== 'idle' ? 'bg-rose-600 text-white' : 'bg-indigo-100 hover:bg-indigo-200 text-indigo-900'
+            }`}
+            title={raceBestSec ? `En iyi: ${raceBestSec}s` : 'Mini Yarış Pisti'}
+          >
+            <Flag className="w-4 h-4" />
+            <span className="hidden sm:inline">{raceStatus !== 'idle' ? 'Durdur' : 'Yarış'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={startBuildContest}
+            className={`inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-xs font-extrabold cursor-pointer ${
+              buildActive ? 'bg-orange-600 text-white' : 'bg-teal-100 hover:bg-teal-200 text-teal-900'
+            }`}
+            title={buildBest > 0 ? `En iyi: ${buildBest} blok` : '60sn Blok Yarışması'}
+          >
+            <Timer className="w-4 h-4" />
+            <span className="hidden sm:inline">{buildActive ? `${buildTimeLeft}s` : '60sn'}</span>
+          </button>
           <button
             type="button"
             onClick={() => setActiveModal('garage')}
@@ -2246,6 +2806,30 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
           )}
         </div>
       </div>
+
+      {/* Live Mini Race Track / Build Contest Overlay */}
+      {raceStatus === 'countdown' && (
+        <div className="pointer-events-none fixed inset-0 z-30 flex items-center justify-center">
+          <div className="px-10 py-6 rounded-3xl bg-slate-950/85 border-4 border-amber-400 text-amber-300 font-display text-6xl font-black shadow-2xl animate-pulse">
+            {raceCountdown}
+          </div>
+        </div>
+      )}
+      {raceStatus === 'racing' && (
+        <div className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 px-5 py-2 rounded-2xl bg-slate-950/85 border-2 border-sky-400 text-white text-sm font-extrabold shadow-xl">
+          <span>Kapı: {raceCpIndex + 1}/6</span>
+          <span className="text-amber-300 tabular-nums">{raceTimeSec.toFixed(1)}s</span>
+          {raceBestSec !== null && <span className="text-emerald-300 text-xs">Rekor: {raceBestSec}s</span>}
+        </div>
+      )}
+      {buildActive && (
+        <div className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 px-5 py-2 rounded-2xl bg-orange-950/90 border-2 border-amber-400 text-white text-sm font-extrabold shadow-xl">
+          <Timer className="w-4 h-4 text-amber-300" />
+          <span className="tabular-nums">{buildTimeLeft}s</span>
+          <span className="text-emerald-300">Blok: {buildPlaced}</span>
+          {buildBest > 0 && <span className="text-amber-200 text-xs">Rekor: {buildBest}</span>}
+        </div>
+      )}
 
       {/* Bottom-Left Smartboard Touch Joystick */}
       <div
@@ -2466,7 +3050,9 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
             const ok = serbest.unlockNextDistrict(c, e);
             if (ok) {
               playLevelUpSound(settings.soundEnabled);
-              flashToast('Yeni şehir bölgesi açıldı!');
+              setActiveModal(null);
+              window.setTimeout(() => celebrateIslandUnlock(), 120);
+              flashToast('Yeni ada açıldı! Havai fişek gösterisi başladı!');
             }
             return ok;
           }}
@@ -2585,6 +3171,10 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
           onOpenGarage={() => setActiveModal('garage')}
           onOpenQuests={() => setActiveModal('quests')}
           onOpenAdmin={() => setActiveModal('admin')}
+          onHomeBonus={(r) => {
+            serbest.grantReward(r);
+            playCoinSound(settings.soundEnabled);
+          }}
           onUpdateHouse={serbest.updateHouse}
           onExit={() => {
             setInteriorBuilding(null);
