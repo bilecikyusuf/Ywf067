@@ -5,6 +5,7 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  Camera,
   Car,
   CloudRain,
   Coins,
@@ -13,6 +14,7 @@ import {
   DoorOpen,
   Eye,
   Feather,
+  Fish,
   Flag,
   Flame,
   Hammer,
@@ -20,9 +22,11 @@ import {
   Moon,
   Move,
   RotateCcw,
+  Save,
   ScrollText,
   Shirt,
   Snowflake,
+  X,
   Sun,
   Sunrise,
   Timer,
@@ -240,8 +244,44 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
 
   // Active modals
   const [activeModal, setActiveModal] = useState<
-    null | 'online' | 'account' | 'wardrobe' | 'quests' | 'garage' | 'districts' | 'admin' | 'patchNotes'
+    | null
+    | 'online'
+    | 'account'
+    | 'wardrobe'
+    | 'quests'
+    | 'garage'
+    | 'districts'
+    | 'admin'
+    | 'patchNotes'
+    | 'fishing'
+    | 'blueprints'
   >(null);
+
+  // Fishing mini-game state
+  const [fishPhase, setFishPhase] = useState<'idle' | 'waiting' | 'bite' | 'caught'>('idle');
+  const [lastFish, setLastFish] = useState<{ name: string; coins: number; xp: number } | null>(null);
+  const [fishCount, setFishCount] = useState<number>(() => {
+    try {
+      const v = Number(window.localStorage.getItem('serbest_fish_v1'));
+      return Number.isFinite(v) && v > 0 ? v : 0;
+    } catch {
+      return 0;
+    }
+  });
+  const fishTimerRef = useRef<number | null>(null);
+
+  // Saved block blueprints state
+  const [blueprintName, setBlueprintName] = useState('');
+  const [blueprints, setBlueprints] = useState<Array<{ id: string; name: string; blocks: PlacedBlock[] }>>(() => {
+    try {
+      const raw = window.localStorage.getItem('serbest_blueprints_v1');
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
   const [interiorBuilding, setInteriorBuilding] = useState<BuildingKind | null>(null);
   const [interiorCustom, setInteriorCustom] = useState<{
     title?: string;
@@ -336,6 +376,10 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
   const onBlockContestPlaceRef = useRef<() => void>(() => {});
   const onCoinPickupRef = useRef<() => void>(() => {});
   const onBounceRef = useRef<() => void>(() => {});
+  const onAirRingRef = useRef<() => void>(() => {});
+  const onRampLaunchRef = useRef<() => void>(() => {});
+  const onParkourWinRef = useRef<() => void>(() => {});
+  const capturePhotoRef = useRef<(() => void) | null>(null);
   const fireHornRef = useRef<() => void>(() => {});
   const fireWorkRef = useRef<() => void>(() => {});
   const weatherRef = useRef<'clear' | 'rain' | 'snow'>('clear');
@@ -495,6 +539,105 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
 
   onBounceRef.current = () => {
     flashToast('Süper Zıplama!');
+  };
+
+  onAirRingRef.current = () => {
+    serbest.grantReward({ coins: 35, xp: 20 });
+    flashToast('Uçma Halkası! +35 Altın · +20 XP');
+  };
+
+  onRampLaunchRef.current = () => {
+    flashToast('Hız Rampası! Halkalara uç!');
+  };
+
+  onParkourWinRef.current = () => {
+    serbest.grantReward({ coins: 120, xp: 60 });
+    flashToast('PARKÜR ZİRVESİ! +120 Altın · +60 XP');
+  };
+
+  const castFishingRod = () => {
+    if (fishTimerRef.current) window.clearTimeout(fishTimerRef.current);
+    setLastFish(null);
+    setFishPhase('waiting');
+    playWhooshSound(soundEnabledRef.current);
+    const waitMs = 1300 + Math.random() * 1700;
+    fishTimerRef.current = window.setTimeout(() => {
+      setFishPhase('bite');
+      playRaceBeepSound(soundEnabledRef.current, true);
+      fishTimerRef.current = window.setTimeout(() => {
+        setFishPhase('idle');
+        flashToast('Balık kaçtı! Tekrar olta at.');
+      }, 2600);
+    }, waitMs);
+  };
+
+  const reelInFish = () => {
+    if (fishPhase !== 'bite') return;
+    if (fishTimerRef.current) window.clearTimeout(fishTimerRef.current);
+    const table = [
+      { name: 'Gümüş Hamsi', coins: 20, xp: 10 },
+      { name: 'Deniz Levreği', coins: 35, xp: 18 },
+      { name: 'Altın Çipura', coins: 55, xp: 26 },
+      { name: 'Kral Somon', coins: 75, xp: 35 },
+      { name: 'Efsane Altın Balık', coins: 120, xp: 60 },
+    ];
+    const roll = Math.random();
+    const caught =
+      roll > 0.92 ? table[4] : roll > 0.76 ? table[3] : roll > 0.5 ? table[2] : roll > 0.25 ? table[1] : table[0];
+    setLastFish(caught);
+    setFishPhase('caught');
+    const nextCount = fishCount + 1;
+    setFishCount(nextCount);
+    try {
+      window.localStorage.setItem('serbest_fish_v1', String(nextCount));
+    } catch {
+      // ignore
+    }
+    serbest.grantReward({ coins: caught.coins, xp: caught.xp });
+    playCoinSound(soundEnabledRef.current);
+    flashToast(`${caught.name}! +${caught.coins} Altın`);
+  };
+
+  const saveCurrentBlueprint = () => {
+    const clean = blueprintName.trim() || `Eser #${blueprints.length + 1}`;
+    if (blocksRef.current.length === 0) {
+      flashToast('Kaydedilecek blok yok! Önce birkaç blok koy.');
+      return;
+    }
+    const next = [
+      { id: `${Date.now()}`, name: clean, blocks: [...blocksRef.current] },
+      ...blueprints,
+    ].slice(0, 12);
+    setBlueprints(next);
+    setBlueprintName('');
+    try {
+      window.localStorage.setItem('serbest_blueprints_v1', JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+    playLevelUpSound(soundEnabledRef.current);
+    flashToast(`"${clean}" kaydedildi (${blocksRef.current.length} blok)!`);
+  };
+
+  const loadBlueprint = (bp: { name: string; blocks: PlacedBlock[] }) => {
+    blocksRef.current = bp.blocks.map((b) => ({ ...b }));
+    setBlockCount(blocksRef.current.length);
+    rebuildBlocksRef.current?.();
+    saveBlocks(blocksRef.current);
+    setActiveModal(null);
+    playTeleportSound(soundEnabledRef.current);
+    flashToast(`"${bp.name}" yüklendi (${bp.blocks.length} blok)!`);
+  };
+
+  const deleteBlueprint = (id: string) => {
+    const next = blueprints.filter((b) => b.id !== id);
+    setBlueprints(next);
+    try {
+      window.localStorage.setItem('serbest_blueprints_v1', JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+    playTapSound(soundEnabledRef.current);
   };
 
   // Race countdown & timer
@@ -1519,6 +1662,122 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
     scene.add(bounceGroup);
     let bounceCooldown = 0;
 
+    // Speed Launch Ramp & 3 Airborne Bonus Rings
+    const rampPos = new THREE.Vector3(-10.5, 0, 12);
+    const rampGeo = new THREE.BoxGeometry(3.4, 0.35, 5.2);
+    const rampMat = new THREE.MeshStandardMaterial({
+      color: '#f59e0b',
+      emissive: '#b45309',
+      emissiveIntensity: 0.45,
+      roughness: 0.35,
+      metalness: 0.3,
+    });
+    const rampMesh = new THREE.Mesh(rampGeo, rampMat);
+    rampMesh.position.set(rampPos.x, 0.72, rampPos.z);
+    rampMesh.rotation.x = 0.28;
+    rampMesh.castShadow = true;
+    scene.add(rampMesh);
+    let rampCooldown = 0;
+
+    const airRingGeo = new THREE.TorusGeometry(2.0, 0.18, 12, 28);
+    const airRingMat = new THREE.MeshStandardMaterial({
+      color: '#f472b6',
+      emissive: '#db2777',
+      emissiveIntensity: 1.0,
+      roughness: 0.22,
+    });
+    const airRingCoords: Array<[number, number, number]> = [
+      [-10.5, 5.4, 5.0],
+      [-10.5, 6.8, -2.5],
+      [-10.5, 4.8, -9.5],
+    ];
+    const airRings = airRingCoords.map(([rx, ry, rz], idx) => {
+      const m = new THREE.Mesh(airRingGeo, airRingMat);
+      m.position.set(rx, ry, rz);
+      scene.add(m);
+      return { mesh: m, x: rx, y: ry, z: rz, respawnAt: 0, phase: idx * 1.1 };
+    });
+
+    // 3D Parachute Canopy (deploys automatically when falling with Space held)
+    const chuteGroup = new THREE.Group();
+    const chuteGeo = new THREE.SphereGeometry(1.55, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2);
+    const chuteMat = new THREE.MeshStandardMaterial({
+      color: '#38bdf8',
+      emissive: '#0284c7',
+      emissiveIntensity: 0.25,
+      side: THREE.DoubleSide,
+      roughness: 0.45,
+    });
+    const chuteDome = new THREE.Mesh(chuteGeo, chuteMat);
+    chuteDome.position.y = 2.45;
+    chuteGroup.add(chuteDome);
+    const chuteCordGeo = new THREE.CylinderGeometry(0.025, 0.025, 1.85, 6);
+    const chuteCordMat = new THREE.MeshBasicMaterial({ color: '#e2e8f0' });
+    [[-1.1, 0], [1.1, 0], [0, -1.1], [0, 1.1]].forEach(([cx, cz]) => {
+      const cord = new THREE.Mesh(chuteCordGeo, chuteCordMat);
+      cord.position.set(cx * 0.65, 1.65, cz * 0.65);
+      cord.rotation.z = cx * 0.42;
+      cord.rotation.x = -cz * 0.42;
+      chuteGroup.add(cord);
+    });
+    chuteGroup.visible = false;
+    scene.add(chuteGroup);
+
+    // 6-Platform Spiral Parkour Tower + Golden Summit Ring
+    const parkourPlatforms: Array<{ x: number; y: number; z: number; hw: number; hd: number }> = [
+      { x: 15, y: 1.5, z: 8, hw: 1.8, hd: 1.8 },
+      { x: 18, y: 3.1, z: 5, hw: 1.6, hd: 1.6 },
+      { x: 16.5, y: 4.8, z: 1.2, hw: 1.6, hd: 1.6 },
+      { x: 12.8, y: 6.5, z: 2.2, hw: 1.6, hd: 1.6 },
+      { x: 13.5, y: 8.2, z: 6.2, hw: 1.6, hd: 1.6 },
+      { x: 15.5, y: 9.8, z: 4.0, hw: 2.1, hd: 2.1 },
+    ];
+    const parkourGeo = new THREE.BoxGeometry(1, 0.42, 1);
+    const parkourMats = parkourPlatforms.map((_, idx) =>
+      new THREE.MeshStandardMaterial({
+        color: idx === parkourPlatforms.length - 1 ? '#facc15' : idx % 2 === 0 ? '#34d399' : '#60a5fa',
+        emissive: idx === parkourPlatforms.length - 1 ? '#d97706' : '#0f172a',
+        emissiveIntensity: idx === parkourPlatforms.length - 1 ? 0.55 : 0.08,
+        roughness: 0.35,
+      })
+    );
+    parkourPlatforms.forEach((pf, idx) => {
+      const m = new THREE.Mesh(parkourGeo, parkourMats[idx]);
+      m.position.set(pf.x, pf.y - 0.21, pf.z);
+      m.scale.set(pf.hw * 2, 1, pf.hd * 2);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      scene.add(m);
+    });
+    const summitGeo = new THREE.TorusGeometry(1.45, 0.16, 10, 28);
+    const summitMat = new THREE.MeshStandardMaterial({
+      color: '#fde047',
+      emissive: '#f59e0b',
+      emissiveIntensity: 1.2,
+      roughness: 0.2,
+    });
+    const summitRing = new THREE.Mesh(summitGeo, summitMat);
+    const topPf = parkourPlatforms[parkourPlatforms.length - 1];
+    summitRing.position.set(topPf.x, topPf.y + 1.5, topPf.z);
+    scene.add(summitRing);
+    let summitCooldown = 0;
+
+    capturePhotoRef.current = () => {
+      try {
+        renderer.render(scene, camera);
+        const url = renderer.domElement.toDataURL('image/png');
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `novaplay-serbest-dunya-${Date.now()}.png`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        flashToast('Fotoğraf PNG olarak indirildi!');
+      } catch {
+        flashToast('Fotoğraf alınamadı.');
+      }
+    };
+
     teleportRef.current = (tx: number, tz: number, ty?: number) => {
       const nextY = typeof ty === 'number' && Number.isFinite(ty) ? THREE.MathUtils.clamp(ty, 0, 85) : 0.1;
       playerPos.set(THREE.MathUtils.clamp(tx, -255, 255), nextY, THREE.MathUtils.clamp(tz, -255, 255));
@@ -1975,6 +2234,42 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
         onBounceRef.current();
       }
 
+      // Speed Launch Ramp & Airborne Bonus Rings
+      rampCooldown = Math.max(0, rampCooldown - dt);
+      if (
+        !isFlying &&
+        rampCooldown <= 0 &&
+        Math.abs(playerPos.x - rampPos.x) < 1.9 &&
+        Math.abs(playerPos.z - rampPos.z) < 2.3 &&
+        playerPos.y < 1.6
+      ) {
+        playerVy = ridingCar ? 15.8 : 14.8;
+        playerPos.z -= 0.45;
+        rampCooldown = 1.0;
+        playNitroSound(soundEnabledRef.current);
+        spawnBurst(rampPos.x, 1.0, rampPos.z, '#f59e0b', 14);
+        onRampLaunchRef.current();
+      }
+      for (let i = 0; i < airRings.length; i += 1) {
+        const ar = airRings[i];
+        if (!ar.mesh.visible) {
+          if (elapsed >= ar.respawnAt) {
+            ar.mesh.visible = true;
+            spawnBurst(ar.x, ar.y, ar.z, '#f472b6', 8);
+          }
+          continue;
+        }
+        ar.mesh.rotation.z = elapsed * 2.1 + ar.phase;
+        ar.mesh.scale.setScalar(1 + Math.sin(elapsed * 4 + ar.phase) * 0.06);
+        if (Math.hypot(playerPos.x - ar.x, playerPos.y - ar.y, playerPos.z - ar.z) < 2.8) {
+          ar.mesh.visible = false;
+          ar.respawnAt = elapsed + 25;
+          spawnBurst(ar.x, ar.y, ar.z, '#facc15', 14);
+          playCoinSound(soundEnabledRef.current);
+          onAirRingRef.current();
+        }
+      }
+
       // Compute block/ground surface directly beneath the player
       const currentGroundY = (() => {
         if (isNoclip) return 0;
@@ -2000,6 +2295,17 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
               }
               if (!blockedAbove) best = top;
             }
+          }
+        }
+        // Check spiral parkour tower platforms
+        for (const pf of parkourPlatforms) {
+          if (
+            Math.abs(playerPos.x - pf.x) < pf.hw + r &&
+            Math.abs(playerPos.z - pf.z) < pf.hd + r &&
+            pf.y <= playerPos.y + stepUp &&
+            pf.y > best
+          ) {
+            best = pf.y;
           }
         }
         return best;
@@ -2030,15 +2336,41 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
         jumpQueuedRef.current = false;
         if (playerPos.y > currentGroundY || playerVy > 0) {
           playerPos.y += playerVy * dt;
-          playerVy -= 22 * dt;
+          const gliding = !ridingCar && playerVy < -1.2 && playerPos.y > currentGroundY + 0.9 && keys.has(' ');
+          chuteGroup.visible = gliding;
+          if (gliding) {
+            playerVy = Math.max(-2.7, playerVy - 6 * dt);
+            chuteGroup.position.set(playerPos.x, playerPos.y + 0.2, playerPos.z);
+            chuteGroup.rotation.y = elapsed * 0.8;
+          } else {
+            playerVy -= 22 * dt;
+          }
           if (playerPos.y <= currentGroundY) {
             playerPos.y = currentGroundY;
             playerVy = 0;
+            chuteGroup.visible = false;
           }
         } else if (playerPos.y < currentGroundY) {
           playerPos.y = currentGroundY;
           playerVy = 0;
+          chuteGroup.visible = false;
+        } else {
+          chuteGroup.visible = false;
         }
+      }
+
+      // Parkour Tower Summit Ring reward check (30s cooldown)
+      summitCooldown = Math.max(0, summitCooldown - dt);
+      summitRing.rotation.y = elapsed * 2.2;
+      summitRing.visible = summitCooldown <= 0;
+      if (
+        summitCooldown <= 0 &&
+        Math.hypot(playerPos.x - topPf.x, playerPos.y - topPf.y, playerPos.z - topPf.z) < 2.2
+      ) {
+        summitCooldown = 30;
+        spawnBurst(topPf.x, topPf.y + 1.5, topPf.z, '#fde047', 20);
+        playLevelUpSound(soundEnabledRef.current);
+        onParkourWinRef.current();
       }
 
       heroRig.group.position.set(playerPos.x, ridingCar ? playerPos.y + 0.95 : playerPos.y, playerPos.z);
@@ -2320,6 +2652,18 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
       bouncePadMat.dispose();
       bounceRingGeo.dispose();
       bounceRingMat.dispose();
+      rampGeo.dispose();
+      rampMat.dispose();
+      airRingGeo.dispose();
+      airRingMat.dispose();
+      chuteGeo.dispose();
+      chuteMat.dispose();
+      chuteCordGeo.dispose();
+      chuteCordMat.dispose();
+      parkourGeo.dispose();
+      parkourMats.forEach((m) => m.dispose());
+      summitGeo.dispose();
+      summitMat.dispose();
       disposeObject(scene);
       renderer.dispose();
     };
@@ -2454,6 +2798,19 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
 
           <button
             type="button"
+            onClick={() => {
+              playTapSound(settings.soundEnabled);
+              capturePhotoRef.current?.();
+            }}
+            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-2xl bg-white/95 hover:bg-white border-2 border-emerald-300 shadow-md text-xs font-extrabold text-emerald-900 cursor-pointer"
+            title="Temiz Ekran Görüntüsü İndir (PNG)"
+          >
+            <Camera className="w-4 h-4 text-emerald-700" />
+            <span className="hidden lg:inline">Foto</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveModal('patchNotes')}
             className="inline-flex items-center gap-1 px-2.5 py-2 rounded-2xl bg-white/95 hover:bg-white border-2 border-sky-300 shadow-md text-xs font-extrabold text-sky-900 cursor-pointer"
             title="Güncelleme ve Yama Notları"
@@ -2532,6 +2889,32 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
             ) : (
               <Sun className="w-4 h-4 text-amber-400" />
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              playTapSound(settings.soundEnabled);
+              setActiveModal('fishing');
+            }}
+            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-2xl bg-cyan-600 hover:bg-cyan-500 border-2 border-cyan-800 shadow-md text-xs font-extrabold text-white cursor-pointer"
+            title="İskeleden Balık Tut"
+          >
+            <Fish className="w-4 h-4" />
+            <span className="hidden lg:inline">Balık</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              playTapSound(settings.soundEnabled);
+              setActiveModal('blueprints');
+            }}
+            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-2xl bg-amber-500 hover:bg-amber-400 border-2 border-amber-700 shadow-md text-xs font-extrabold text-slate-950 cursor-pointer"
+            title="Blok Şemalarını Kaydet / Yükle"
+          >
+            <Save className="w-4 h-4" />
+            <span className="hidden lg:inline">Şema</span>
           </button>
 
           <div className="relative">
@@ -3201,6 +3584,139 @@ export function SerbestDunyaGame({ settings, onBackToLauncher }: SerbestDunyaGam
         gameId="oyun-3"
         onClose={() => setActiveModal(null)}
       />
+
+      {activeModal === 'fishing' && (
+        <div className="fixed inset-0 z-50 bg-slate-950/65 flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-3xl bg-white border-2 border-cyan-300 shadow-2xl p-5 text-slate-900 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 font-display font-extrabold text-lg text-cyan-900">
+                <Fish className="w-5 h-5 text-cyan-600" />
+                <span>İskele Balıkçılığı</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (fishTimerRef.current) window.clearTimeout(fishTimerRef.current);
+                  setFishPhase('idle');
+                  setActiveModal(null);
+                }}
+                className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="rounded-2xl bg-cyan-50 border border-cyan-200 p-4 text-center space-y-2">
+              <div className="text-xs font-bold text-cyan-700">Toplam Yakalanan Balık: {fishCount}</div>
+              {fishPhase === 'idle' && (
+                <p className="text-sm font-semibold text-slate-700">Oltayı suya at, şamandıra sallanınca hızlıca çek!</p>
+              )}
+              {fishPhase === 'waiting' && (
+                <p className="text-sm font-extrabold text-sky-700 animate-pulse">Bekleniyor... Balık yaklaşıyor...</p>
+              )}
+              {fishPhase === 'bite' && (
+                <p className="text-lg font-black text-rose-600 animate-bounce">ŞİMDİ ÇEK!</p>
+              )}
+              {fishPhase === 'caught' && lastFish && (
+                <div className="space-y-0.5">
+                  <div className="text-base font-black text-emerald-700">{lastFish.name}</div>
+                  <div className="text-xs font-bold text-amber-700">+{lastFish.coins} Altın · +{lastFish.xp} XP</div>
+                </div>
+              )}
+            </div>
+            {fishPhase === 'bite' ? (
+              <button
+                type="button"
+                onClick={reelInFish}
+                className="w-full py-3 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-base cursor-pointer shadow-md"
+              >
+                OLTAYI ÇEK!
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={castFishingRod}
+                disabled={fishPhase === 'waiting'}
+                className={`w-full py-3 rounded-2xl font-extrabold text-sm cursor-pointer ${
+                  fishPhase === 'waiting'
+                    ? 'bg-slate-200 text-slate-500 cursor-wait'
+                    : 'bg-cyan-600 hover:bg-cyan-500 text-white'
+                }`}
+              >
+                {fishPhase === 'waiting' ? 'Olta Suda...' : 'Olta At'}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeModal === 'blueprints' && (
+        <div className="fixed inset-0 z-50 bg-slate-950/65 flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-3xl bg-white border-2 border-amber-300 shadow-2xl p-5 text-slate-900 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 font-display font-extrabold text-lg text-amber-900">
+                <Save className="w-5 h-5 text-amber-600" />
+                <span>Blok Eseri Şemaları</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveModal(null)}
+                className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={blueprintName}
+                onChange={(e) => setBlueprintName(e.target.value)}
+                placeholder="Eser adı (ör: Kale, Ev)"
+                className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:border-amber-500"
+              />
+              <button
+                type="button"
+                onClick={saveCurrentBlueprint}
+                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold cursor-pointer"
+              >
+                Kaydet ({blockCount})
+              </button>
+            </div>
+            <div className="max-h-60 overflow-y-auto space-y-2">
+              {blueprints.length === 0 ? (
+                <div className="text-center text-xs text-slate-500 py-6">Henüz kayıtlı blok eserin yok.</div>
+              ) : (
+                blueprints.map((bp) => (
+                  <div
+                    key={bp.id}
+                    className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 border border-slate-200 px-3 py-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-extrabold truncate">{bp.name}</div>
+                      <div className="text-[11px] text-slate-500">{bp.blocks.length} blok</div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => loadBlueprint(bp)}
+                        className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-extrabold cursor-pointer"
+                      >
+                        Yükle
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteBlueprint(bp.id)}
+                        className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

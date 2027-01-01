@@ -44,6 +44,8 @@ interface RpgBattleModalProps {
   hero: RpgHeroSave;
   enemy: RpgEnemyTemplate;
   settings: GameSettings;
+  bonusAtk?: number;
+  bonusHp?: number;
   onUsePotion: (id: PotionId) => void;
   onWin: (rewards: { xp: number; coins: number; sp: number; isBoss: boolean }) => void;
   onClose: () => void;
@@ -71,11 +73,18 @@ export function RpgBattleModal({
   hero,
   enemy,
   settings,
+  bonusAtk = 0,
+  bonusHp = 0,
   onUsePotion,
   onWin,
   onClose,
 }: RpgBattleModalProps) {
-  const heroStats = computeHeroStats(hero);
+  const baseHeroStats = computeHeroStats(hero);
+  const heroStats = {
+    ...baseHeroStats,
+    atk: baseHeroStats.atk + bonusAtk,
+    maxHp: baseHeroStats.maxHp + bonusHp,
+  };
   const equippedPetDef = hero.equippedPet ? PETS.find((p) => p.id === hero.equippedPet) : null;
   const scaleFactor = 1 + (hero.level - 1) * 0.22;
   const enemyMaxHp = Math.round(enemy.baseHp * scaleFactor);
@@ -99,6 +108,7 @@ export function RpgBattleModal({
   );
   const [slowNext, setSlowNext] = useState(false);
   const [powerNext, setPowerNext] = useState(false);
+  const [superCharge, setSuperCharge] = useState(0);
   const [enemyProgress, setEnemyProgress] = useState(0);
   const [lastHitCallout, setLastHitCallout] = useState<BattleLogEntry | null>(null);
   const [battleLog, setBattleLog] = useState<BattleLogEntry[]>([]);
@@ -337,6 +347,7 @@ export function RpgBattleModal({
           PLAYER_SKILLS.find((s) => s.id === selectedSkillId) ?? PLAYER_SKILLS[0];
         const nextStreak = streak + 1;
         setStreak(nextStreak);
+        setSuperCharge((c) => Math.min(100, c + 34));
         const powerMult = powerNext ? 2 : 1;
         const streakBonus = 1 + Math.min(nextStreak - 1, 5) * 0.06;
         const dmg = Math.round(heroStats.atk * skill.damageMult * powerMult * streakBonus);
@@ -566,6 +577,66 @@ export function RpgBattleModal({
                 {streak}× SERİ (+%{Math.min(streak - 1, 5) * 6} HASAR)
               </span>
             )}
+            <button
+              type="button"
+              disabled={superCharge < 100 || outcome !== 'playing' || locked}
+              onClick={() => {
+                if (superCharge < 100 || outcome !== 'playing' || locked || finishedRef.current) return;
+                setSuperCharge(0);
+                const superDmg = Math.round(heroStats.atk * 2.6);
+                playCritSound(settings.soundEnabled);
+                playFireballSound(settings.soundEnabled);
+                setHeroLunge(true);
+                spawnProjectile('right', '#facc15', '#f97316', 'bolt', 'SÜPER VURUŞ!');
+                window.setTimeout(() => setHeroLunge(false), 360);
+                setLocked(true);
+                window.setTimeout(() => {
+                  if (finishedRef.current) return;
+                  setEnemyHurt(true);
+                  setArenaShake(true);
+                  flashScreen('rgba(250,204,21,0.45)');
+                  spawnVfx('enemy', `-${superDmg}`, '#facc15', 'crit', 'SÜPER VURUŞ!');
+                  pushLog({
+                    side: 'hero',
+                    attacker: hero.name,
+                    target: enemy.name,
+                    skillName: 'Süper Vuruş',
+                    amountText: `-${superDmg} Can (DEV!)`,
+                  });
+                  window.setTimeout(() => setEnemyHurt(false), 380);
+                  window.setTimeout(() => setArenaShake(false), 320);
+                  const nextEnemyHp = Math.max(0, enemyHpRef.current - superDmg);
+                  enemyHpRef.current = nextEnemyHp;
+                  setEnemyHp(nextEnemyHp);
+                  if (nextEnemyHp <= 0 && !finishedRef.current) {
+                    finishedRef.current = true;
+                    stopBossMusic();
+                    playVictorySound(settings.soundEnabled);
+                    const xpEarned = Math.round(
+                      enemy.xpReward * (1 + (hero.level - 1) * 0.15) * (1 + heroStats.xpBonusPct / 100)
+                    );
+                    const coinsEarned = Math.round(
+                      enemy.coinReward *
+                        (1 + (hero.level - 1) * 0.12) *
+                        (1 + (heroStats.coinBonusPct + extraCoinPct) / 100)
+                    );
+                    setRewardPack({ xp: xpEarned, coins: coinsEarned, sp: enemy.isBoss ? 1 : 0 });
+                    setOutcome('win');
+                    return;
+                  }
+                  setLocked(false);
+                }, 260);
+              }}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-[11px] font-black transition ${
+                superCharge >= 100
+                  ? 'bg-gradient-to-r from-yellow-300 via-amber-400 to-rose-500 border-yellow-200 text-slate-950 shadow-lg animate-pulse cursor-pointer'
+                  : 'bg-slate-900/60 border-white/15 text-amber-200 cursor-default'
+              }`}
+              title="Her doğru cevap +34% doldurur"
+            >
+              <Zap className="w-3.5 h-3.5" />
+              <span>{superCharge >= 100 ? 'SÜPER VURUŞ!' : `Süper %${superCharge}`}</span>
+            </button>
           </div>
           <div className="flex items-center gap-2">
             {enemy.isBoss && settings.soundEnabled && (

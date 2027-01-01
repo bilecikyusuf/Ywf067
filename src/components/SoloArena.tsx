@@ -45,8 +45,33 @@ export function SoloArena({ grade, topic, selectedUnits, difficulty, settings, i
   const [qTimer, setQTimer] = useState<number>(settings.questionTimerSec);
   const [freezeUsed, setFreezeUsed] = useState(false);
   const [freezeFlash, setFreezeFlash] = useState(false);
+  const [fiftyUsed, setFiftyUsed] = useState(false);
+  const [eliminatedLabels, setEliminatedLabels] = useState<string[]>([]);
+  const [dailyDone, setDailyDone] = useState<number>(() => {
+    try {
+      const today = new Date().toISOString().slice(0, 10);
+      const raw = JSON.parse(window.localStorage.getItem('sayi_daily_challenge_v1') || '{}');
+      return raw.date === today ? Number(raw.count) || 0 : 0;
+    } catch {
+      return 0;
+    }
+  });
   const finishedRef = useRef(false);
   const feedbackSeq = useRef(0);
+
+  useEffect(() => {
+    setEliminatedLabels([]);
+  }, [question.id]);
+
+  const handleFiftyFifty = useCallback(() => {
+    if (fiftyUsed || isPaused || finishedRef.current || settings.answerMode !== 'multiple') return;
+    const wrongs = question.options.filter((o) => o.label !== question.answerLabel);
+    if (wrongs.length < 2) return;
+    const shuffled = [...wrongs].sort(() => Math.random() - 0.5).slice(0, 2);
+    setEliminatedLabels(shuffled.map((o) => o.label));
+    setFiftyUsed(true);
+    playCorrectSound(settings.soundEnabled, 1);
+  }, [fiftyUsed, isPaused, question.answerLabel, question.options, settings.answerMode, settings.soundEnabled]);
 
   const handleTimeFreeze = useCallback(() => {
     if (freezeUsed || isPaused || finishedRef.current) return;
@@ -106,15 +131,29 @@ export function SoloArena({ grade, topic, selectedUnits, difficulty, settings, i
       if (isCorrect) {
         const nextStreak = streak + 1;
         const multiplier = Math.min(3, 1 + Math.floor(nextStreak / 3));
-        const earned = 100 * multiplier;
+        const hardMult = difficulty === 'hard' ? 2 : 1;
+        const earned = 100 * multiplier * hardMult;
         playCorrectSound(settings.soundEnabled, nextStreak);
         setCorrect((c) => c + 1);
+        setDailyDone((prev) => {
+          const next = prev + 1;
+          try {
+            const today = new Date().toISOString().slice(0, 10);
+            window.localStorage.setItem('sayi_daily_challenge_v1', JSON.stringify({ date: today, count: next }));
+          } catch {
+            // ignore
+          }
+          return next;
+        });
         setStreak(nextStreak);
         setBestStreak((b) => Math.max(b, nextStreak));
         setScore((s) => s + earned);
         setFeedback({
           type: 'correct',
-          text: multiplier > 1 ? `Doğru! +${earned} (${multiplier}x)` : `Doğru! +${earned}`,
+          text:
+            multiplier * hardMult > 1
+              ? `Doğru! +${earned} (${multiplier * hardMult}x)`
+              : `Doğru! +${earned}`,
           id: fid,
         });
         setInputVal('');
@@ -229,7 +268,37 @@ export function SoloArena({ grade, topic, selectedUnits, difficulty, settings, i
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span
+              className={`inline-flex items-center px-2.5 py-1 rounded-xl text-xs font-extrabold border ${
+                dailyDone >= 10
+                  ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                  : 'bg-indigo-50 border-indigo-200 text-indigo-800'
+              }`}
+              title="Günlük 10 Doğru Meydan Okuması"
+            >
+              Günlük: {Math.min(10, dailyDone)}/10{dailyDone >= 10 ? ' ✓' : ''}
+            </span>
+            {difficulty === 'hard' && (
+              <span className="inline-flex items-center px-2.5 py-1 rounded-xl bg-rose-600 text-white text-xs font-black shadow-xs">
+                2x ZOR
+              </span>
+            )}
+            {settings.answerMode === 'multiple' && (
+              <button
+                type="button"
+                onClick={handleFiftyFifty}
+                disabled={fiftyUsed}
+                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border text-xs sm:text-sm font-extrabold transition cursor-pointer ${
+                  fiftyUsed
+                    ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
+                    : 'bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-900 shadow-xs'
+                }`}
+                title="İki yanlış şıkkı eler (maçta 1 kez)"
+              >
+                <span>{fiftyUsed ? '%50 Kullanıldı' : '%50 Joker'}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={handleTimeFreeze}
@@ -326,14 +395,22 @@ export function SoloArena({ grade, topic, selectedUnits, difficulty, settings, i
                     onClick: () => pickOption(opt),
                   };
 
+            const isEliminated = eliminatedLabels.includes(opt.label);
             return (
               <button
                 key={`${question.id}_${opt.label}_${idx}`}
                 type="button"
-                {...pressProps}
-                className={`tactile-key relative flex items-center justify-center rounded-2xl border border-b-4 border-slate-200 border-b-slate-300 bg-white font-display font-bold tabular-nums text-slate-900 shadow-xs cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 ${
+                disabled={isEliminated}
+                {...(isEliminated ? {} : pressProps)}
+                className={`tactile-key relative flex items-center justify-center rounded-2xl border border-b-4 font-display font-bold tabular-nums shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 ${
                   settings.boardLargeText ? 'h-24 sm:h-28 text-4xl sm:text-5xl' : 'h-20 sm:h-24 text-3xl sm:text-4xl'
-                } ${settings.inputMode === 'desktop' ? 'hover:bg-blue-50 hover:border-blue-400' : ''}`}
+                } ${
+                  isEliminated
+                    ? 'border-slate-200 bg-slate-100 text-slate-300 line-through opacity-50 cursor-not-allowed'
+                    : `border-slate-200 border-b-slate-300 bg-white text-slate-900 cursor-pointer ${
+                        settings.inputMode === 'desktop' ? 'hover:bg-blue-50 hover:border-blue-400' : ''
+                      }`
+                }`}
               >
                 {settings.inputMode === 'desktop' && (
                   <kbd className="absolute top-3 left-3.5 px-2 py-0.5 rounded-md text-xs font-mono font-semibold bg-slate-100 text-slate-700 border border-slate-300">

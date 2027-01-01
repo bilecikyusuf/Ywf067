@@ -160,6 +160,30 @@ export default function App() {
     saveSettings(next);
   }, []);
 
+  useEffect(() => {
+    const gameKey =
+      screen === 'PLAYING'
+        ? 'sayi-arenasi'
+        : screen === 'SAYI_KRALLIGI'
+        ? 'oyun-2'
+        : screen === 'SERBEST_DUNYA'
+        ? 'oyun-3'
+        : screen === 'ESCAPE_ROOM'
+        ? 'oyun-4'
+        : null;
+    if (!gameKey) return;
+    const id = window.setInterval(() => {
+      try {
+        const cur = JSON.parse(window.localStorage.getItem('novaplay_playtime_v1') || '{}') || {};
+        cur[gameKey] = (Number(cur[gameKey]) || 0) + 10;
+        window.localStorage.setItem('novaplay_playtime_v1', JSON.stringify(cur));
+      } catch {
+        // ignore storage errors
+      }
+    }, 10000);
+    return () => window.clearInterval(id);
+  }, [screen]);
+
   const exitToLauncherOrClose = useCallback(() => {
     if (isStandalone) {
       window.close();

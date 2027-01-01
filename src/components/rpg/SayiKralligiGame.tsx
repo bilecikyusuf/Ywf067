@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  BookOpen,
   Coins,
+  Hammer,
   ShoppingBag,
   Sparkles,
   User,
@@ -162,7 +164,67 @@ export function SayiKralligiGame({
   const [dailyChestClaimed, setDailyChestClaimed] = useState<boolean>(() => isDailyChestClaimedToday());
   const [dailyChestReward, setDailyChestReward] = useState<{ coins: number; xp: number; hpPotions: number; freezePotions: number } | null>(null);
   const [claimedWorldChests, setClaimedWorldChests] = useState<number[]>(() => loadClaimedWorldChests());
+  const [forgeOpen, setForgeOpen] = useState(false);
+  const [bestiaryOpen, setBestiaryOpen] = useState(false);
+  const [gearUpgrade, setGearUpgrade] = useState<{ weapon: number; armor: number }>(() => {
+    try {
+      const raw = window.localStorage.getItem('rpg_gear_upgrade_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          weapon: Math.min(5, Math.max(0, Number(parsed.weapon) || 0)),
+          armor: Math.min(5, Math.max(0, Number(parsed.armor) || 0)),
+        };
+      }
+    } catch {
+      // ignore
+    }
+    return { weapon: 0, armor: 0 };
+  });
+  const [bestiaryClaims, setBestiaryClaims] = useState<number[]>(() => {
+    try {
+      const raw = window.localStorage.getItem('rpg_bestiary_claims_v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((n) => typeof n === 'number') : [];
+    } catch {
+      return [];
+    }
+  });
+  const [titlesOpen, setTitlesOpen] = useState(false);
+  const [activeTitle, setActiveTitle] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem('rpg_title_v1') || 'Çaylak';
+    } catch {
+      return 'Çaylak';
+    }
+  });
+  const [boostUntil, setBoostUntil] = useState<number>(() => {
+    try {
+      return Number(window.localStorage.getItem('rpg_boost_until_v1')) || 0;
+    } catch {
+      return 0;
+    }
+  });
+  const [boostTick, setBoostTick] = useState(0);
+  const [bossRushActive, setBossRushActive] = useState(false);
+  const [bossRushStreak, setBossRushStreak] = useState(0);
+  const [bossRushBest, setBossRushBest] = useState<number>(() => {
+    try {
+      return Number(window.localStorage.getItem('rpg_boss_rush_best_v1')) || 0;
+    } catch {
+      return 0;
+    }
+  });
   const [rpgSettingsOpen, setRpgSettingsOpen] = useState(false);
+
+  useEffect(() => {
+    if (boostUntil <= Date.now()) return;
+    const id = window.setInterval(() => setBoostTick((t) => t + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [boostUntil]);
+
+  const boostRemainingSec = Math.max(0, Math.ceil((boostUntil - Date.now()) / 1000));
+  void boostTick;
   const [patchNotesOpen, setPatchNotesOpen] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [portalFlashing, setPortalFlashing] = useState(false);
@@ -473,10 +535,38 @@ export function SayiKralligiGame({
   const handleBattleWin = (rewards: { xp: number; coins: number; sp: number; isBoss: boolean }) => {
     const foughtEnemyId = activeBattle?.id;
     const foughtWorldId = activeBattle?.worldId ?? hero.currentWorld;
+    const mult = boostUntil > Date.now() ? 2 : 1;
+    const finalXp = rewards.xp * mult;
+    const finalCoins = rewards.coins * mult;
     setActiveBattle(null);
 
+    if (bossRushActive && rewards.isBoss) {
+      const nextStreak = bossRushStreak + 1;
+      setBossRushStreak(nextStreak);
+      if (nextStreak > bossRushBest) {
+        setBossRushBest(nextStreak);
+        try {
+          window.localStorage.setItem('rpg_boss_rush_best_v1', String(nextStreak));
+        } catch {
+          // ignore
+        }
+      }
+      const nextWorldId = Math.min(RPG_WORLDS.length, foughtWorldId + 1);
+      const nextWorld = RPG_WORLDS.find((w) => w.id === nextWorldId) ?? RPG_WORLDS[0];
+      const nextBoss = getEnemiesForWorld(nextWorld).find((e) => e.isBoss);
+      if (nextBoss && nextStreak < 10) {
+        window.setTimeout(() => {
+          setActiveBattle(nextBoss);
+          flashToast(`Boss Rush Seri: ${nextStreak}! Sıradaki: ${nextBoss.name}`);
+        }, 450);
+      } else {
+        setBossRushActive(false);
+        flashToast(`Boss Rush Tamamlandı! Seri: ${nextStreak}`);
+      }
+    }
+
     updateHero((prev) => {
-      let xp = prev.xp + rewards.xp;
+      let xp = prev.xp + finalXp;
       let level = prev.level;
       let leveledUp = false;
       while (xp >= xpNeededForLevel(level)) {
@@ -520,7 +610,7 @@ export function SayiKralligiGame({
         flashToast(`Boss yenildi! +${rewards.sp} Özel Yetenek Puanı kazandın!`);
       } else {
         playCoinSound(settings.soundEnabled);
-        flashToast(`+${rewards.xp} XP · +${rewards.coins} Altın kazandın!`);
+        flashToast(`+${finalXp} XP · +${finalCoins} Altın kazandın!${mult === 2 ? ' (2×)' : ''}`);
       }
 
       const nextDailyQuests = prev.dailyQuests.map((dq) => {
@@ -532,7 +622,7 @@ export function SayiKralligiGame({
           return { ...dq, progress: Math.min(dq.target, dq.progress + 1) };
         }
         if (dq.kind === 'coins') {
-          return { ...dq, progress: Math.min(dq.target, dq.progress + rewards.coins) };
+          return { ...dq, progress: Math.min(dq.target, dq.progress + finalCoins) };
         }
         return dq;
       });
@@ -546,7 +636,7 @@ export function SayiKralligiGame({
         ...prev,
         level,
         xp,
-        coins: prev.coins + rewards.coins,
+        coins: prev.coins + finalCoins,
         skillPoints: prev.skillPoints + rewards.sp,
         monstersDefeated: prev.monstersDefeated + (rewards.isBoss ? 0 : 1),
         bossesDefeated: prev.bossesDefeated + (rewards.isBoss ? 1 : 0),
@@ -1321,6 +1411,15 @@ export function SayiKralligiGame({
               <Sparkles className="w-4 h-4" />
               {hero.skillPoints} YP
             </span>
+            <button
+              type="button"
+              onClick={() => setTitlesOpen(true)}
+              className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-[11px] font-extrabold text-indigo-800 cursor-pointer whitespace-nowrap"
+              title="Ünvanını Değiştir"
+            >
+              <Crown className="w-3 h-3 text-amber-500" />
+              {activeTitle}
+            </button>
           </div>
         </div>
 
@@ -1527,6 +1626,83 @@ export function SayiKralligiGame({
               <Gift className="w-3 h-3" />
               <span>{worldChestClaimed ? `Alındı (${claimedWorldChests.length})` : 'Hazine!'}</span>
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                playTapSound(settings.soundEnabled);
+                setForgeOpen(true);
+              }}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-orange-50 hover:bg-orange-100 text-[11px] font-extrabold text-orange-900 cursor-pointer"
+              title="Demirci (+1 .. +5 Geliştirme)"
+            >
+              <Hammer className="w-3 h-3" />
+              <span>Demirci</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                playTapSound(settings.soundEnabled);
+                setBestiaryOpen(true);
+              }}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-[11px] font-extrabold text-indigo-900 cursor-pointer"
+              title="Canavar Ansiklopedisi"
+            >
+              <BookOpen className="w-3 h-3" />
+              <span>Ansiklopedi</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const startWorld = RPG_WORLDS.find((w) => w.id === Math.max(1, hero.currentWorld)) ?? RPG_WORLDS[0];
+                const boss = getEnemiesForWorld(startWorld).find((e) => e.isBoss);
+                if (!boss) return;
+                setBossRushActive(true);
+                setBossRushStreak(0);
+                setActiveBattle(boss);
+                flashToast(`Boss Rush Başladı! Rekor: ${bossRushBest}`);
+              }}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-[11px] font-extrabold text-white cursor-pointer"
+              title={`Boss Rush Arenası (Rekor: ${bossRushBest})`}
+            >
+              <Flame className="w-3 h-3" />
+              <span>Boss Rush</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (boostRemainingSec > 0) {
+                  flashToast(`2× Güçlendirici zaten aktif! (${boostRemainingSec} sn)`);
+                  return;
+                }
+                if (hero.coins < 150) {
+                  flashToast('2× İksir için 150 Altın gerekli.');
+                  return;
+                }
+                const until = Date.now() + 5 * 60 * 1000;
+                setBoostUntil(until);
+                try {
+                  window.localStorage.setItem('rpg_boost_until_v1', String(until));
+                } catch {
+                  // ignore
+                }
+                updateHero((prev) => ({ ...prev, coins: Math.max(0, prev.coins - 150) }));
+                playLevelUpSound(settings.soundEnabled);
+                flashToast('5 dakikalık 2× XP & Altın aktif!');
+              }}
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${
+                boostRemainingSec > 0
+                  ? 'bg-emerald-500 text-white animate-pulse'
+                  : 'bg-purple-100 hover:bg-purple-200 text-purple-900'
+              }`}
+              title="5 dakika boyunca 2× XP ve Altın (150 Altın)"
+            >
+              <FlaskConical className="w-3 h-3" />
+              <span>
+                {boostRemainingSec > 0
+                  ? `2× ${Math.floor(boostRemainingSec / 60)}:${String(boostRemainingSec % 60).padStart(2, '0')}`
+                  : '2× İksir'}
+              </span>
+            </button>
           </div>
         </div>
         {isAdmin && (
@@ -1732,6 +1908,8 @@ export function SayiKralligiGame({
           hero={hero}
           enemy={activeBattle}
           settings={settings}
+          bonusAtk={gearUpgrade.weapon * 12}
+          bonusHp={gearUpgrade.armor * 35}
           onUsePotion={handleUsePotion}
           onWin={handleBattleWin}
           onClose={() => setActiveBattle(null)}
@@ -2505,6 +2683,268 @@ export function SayiKralligiGame({
         gameId="oyun-2"
         onClose={() => setPatchNotesOpen(false)}
       />
+
+      {/* Blacksmith +1..+5 Gear Upgrade Modal */}
+      {forgeOpen && (() => {
+        const wCost = 180 + gearUpgrade.weapon * 220;
+        const aCost = 160 + gearUpgrade.armor * 200;
+        const doUpgrade = (kind: 'weapon' | 'armor') => {
+          const cur = gearUpgrade[kind];
+          if (cur >= 5) return;
+          const cost = kind === 'weapon' ? wCost : aCost;
+          if (hero.coins < cost) {
+            flashToast(`Yetersiz altın! ${cost} altın gerekli.`);
+            return;
+          }
+          const next = { ...gearUpgrade, [kind]: cur + 1 };
+          setGearUpgrade(next);
+          try {
+            window.localStorage.setItem('rpg_gear_upgrade_v1', JSON.stringify(next));
+          } catch {
+            // ignore
+          }
+          updateHero((prev) => ({ ...prev, coins: Math.max(0, prev.coins - cost) }));
+          playLevelUpSound(settings.soundEnabled);
+          flashToast(
+            kind === 'weapon'
+              ? `Silah +${next.weapon} oldu! (+${next.weapon * 12} Saldırı)`
+              : `Zırh +${next.armor} oldu! (+${next.armor * 35} Can)`
+          );
+        };
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-950/65 flex items-center justify-center p-4">
+            <div className="w-full max-w-md rounded-3xl bg-white border-2 border-orange-300 shadow-2xl p-5 text-slate-900 space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 font-display font-extrabold text-lg text-orange-900">
+                  <Hammer className="w-5 h-5 text-orange-600" />
+                  <span>Demirci Ocağı (+5)</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setForgeOpen(false)}
+                  className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="text-xs font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 flex items-center gap-1.5">
+                <Coins className="w-4 h-4" /> Mevcut Altın: {hero.coins}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 space-y-2">
+                  <div className="font-extrabold text-sm flex items-center gap-1.5 text-slate-900">
+                    <Swords className="w-4 h-4 text-rose-600" /> Silah +{gearUpgrade.weapon}
+                  </div>
+                  <div className="text-xs text-slate-600">Bonus: +{gearUpgrade.weapon * 12} Saldırı</div>
+                  <button
+                    type="button"
+                    disabled={gearUpgrade.weapon >= 5}
+                    onClick={() => doUpgrade('weapon')}
+                    className={`w-full py-2 rounded-xl text-xs font-extrabold cursor-pointer ${
+                      gearUpgrade.weapon >= 5
+                        ? 'bg-emerald-100 text-emerald-800 cursor-default'
+                        : 'bg-orange-500 hover:bg-orange-400 text-slate-950'
+                    }`}
+                  >
+                    {gearUpgrade.weapon >= 5 ? 'MAX (+5)' : `Geliştir (${wCost} Altın)`}
+                  </button>
+                </div>
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 space-y-2">
+                  <div className="font-extrabold text-sm flex items-center gap-1.5 text-slate-900">
+                    <Shield className="w-4 h-4 text-sky-600" /> Zırh +{gearUpgrade.armor}
+                  </div>
+                  <div className="text-xs text-slate-600">Bonus: +{gearUpgrade.armor * 35} Maks Can</div>
+                  <button
+                    type="button"
+                    disabled={gearUpgrade.armor >= 5}
+                    onClick={() => doUpgrade('armor')}
+                    className={`w-full py-2 rounded-xl text-xs font-extrabold cursor-pointer ${
+                      gearUpgrade.armor >= 5
+                        ? 'bg-emerald-100 text-emerald-800 cursor-default'
+                        : 'bg-sky-600 hover:bg-sky-500 text-white'
+                    }`}
+                  >
+                    {gearUpgrade.armor >= 5 ? 'MAX (+5)' : `Geliştir (${aCost} Altın)`}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Monster Bestiary (Canavar Ansiklopedisi) Modal */}
+      {bestiaryOpen && (() => {
+        const defeatedSet = new Set(hero.defeatedEnemyIds);
+        const totalDefeated = hero.defeatedEnemyIds.length;
+        const milestones = [
+          { count: 3, coins: 150, xp: 80 },
+          { count: 10, coins: 400, xp: 200 },
+          { count: 25, coins: 900, xp: 450 },
+          { count: 50, coins: 2000, xp: 1000 },
+        ];
+        const previewWorlds = RPG_WORLDS.slice(0, Math.min(RPG_WORLDS.length, Math.max(5, hero.unlockedWorld + 1)));
+        const claimMilestone = (m: { count: number; coins: number; xp: number }) => {
+          if (totalDefeated < m.count || bestiaryClaims.includes(m.count)) return;
+          const next = [...bestiaryClaims, m.count];
+          setBestiaryClaims(next);
+          try {
+            window.localStorage.setItem('rpg_bestiary_claims_v1', JSON.stringify(next));
+          } catch {
+            // ignore
+          }
+          playChestOpenSound(settings.soundEnabled);
+          updateHero((prev) => ({ ...prev, coins: prev.coins + m.coins, xp: prev.xp + m.xp }));
+          flashToast(`Ansiklopedi Ödülü! +${m.coins} Altın · +${m.xp} XP`);
+        };
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-950/65 flex items-center justify-center p-4">
+            <div className="w-full max-w-lg rounded-3xl bg-white border-2 border-indigo-300 shadow-2xl p-5 text-slate-900 space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 font-display font-extrabold text-lg text-indigo-900">
+                  <BookOpen className="w-5 h-5 text-indigo-600" />
+                  <span>Canavar Ansiklopedisi</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setBestiaryOpen(false)}
+                  className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="text-xs font-extrabold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-xl px-3 py-2">
+                Toplam Yenilen Düşman / Boss: {totalDefeated}
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {milestones.map((m) => {
+                  const claimed = bestiaryClaims.includes(m.count);
+                  const ready = totalDefeated >= m.count && !claimed;
+                  return (
+                    <button
+                      key={m.count}
+                      type="button"
+                      disabled={!ready}
+                      onClick={() => claimMilestone(m)}
+                      className={`rounded-xl border p-2 text-[11px] font-extrabold text-center ${
+                        claimed
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                          : ready
+                          ? 'bg-amber-400 border-amber-600 text-slate-950 animate-pulse cursor-pointer'
+                          : 'bg-slate-50 border-slate-200 text-slate-400'
+                      }`}
+                    >
+                      <div>{m.count} Av</div>
+                      <div className="text-[10px]">{claimed ? 'Alındı' : `${m.coins}A`}</div>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
+                {previewWorlds.map((w) => {
+                  const list = getEnemiesForWorld(w);
+                  return (
+                    <div key={w.id} className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 space-y-1.5">
+                      <div className="text-xs font-extrabold text-slate-800">
+                        Dünya {w.id} · {w.name}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {list.map((en) => {
+                          const done = defeatedSet.has(en.id);
+                          return (
+                            <span
+                              key={en.id}
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold border ${
+                                done
+                                  ? 'bg-emerald-100 border-emerald-300 text-emerald-900'
+                                  : 'bg-white border-slate-200 text-slate-500'
+                              }`}
+                            >
+                              {done ? <Check className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
+                              <span>{en.name}</span>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Hero Titles Modal */}
+      {titlesOpen && (() => {
+        const titleList = [
+          { name: 'Çaylak', req: 'Başlangıç', unlocked: true },
+          { name: 'Sayı Şövalyesi', req: 'Seviye 3+', unlocked: hero.level >= 3 },
+          { name: 'Canavar Avcısı', req: '5+ düşman yen', unlocked: hero.defeatedEnemyIds.length >= 5 },
+          { name: 'Zengin Tüccar', req: '1000+ Altın', unlocked: hero.coins >= 1000 },
+          { name: 'Ejderha Fatihi', req: '10+ dünya aç', unlocked: hero.unlockedWorld >= 10 },
+          { name: 'Boss Rush Efsanesi', req: 'Boss Rush 3+', unlocked: bossRushBest >= 3 },
+          { name: '100 Dünya Kralı', req: '100. dünya aç', unlocked: hero.unlockedWorld >= 100 },
+        ];
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-950/65 flex items-center justify-center p-4">
+            <div className="w-full max-w-md rounded-3xl bg-white border-2 border-indigo-300 shadow-2xl p-5 text-slate-900 space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 font-display font-extrabold text-lg text-indigo-900">
+                  <Crown className="w-5 h-5 text-amber-500" />
+                  <span>Kahraman Ünvanları</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTitlesOpen(false)}
+                  className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="space-y-2 max-h-72 overflow-y-auto">
+                {titleList.map((t) => (
+                  <button
+                    key={t.name}
+                    type="button"
+                    disabled={!t.unlocked}
+                    onClick={() => {
+                      setActiveTitle(t.name);
+                      try {
+                        window.localStorage.setItem('rpg_title_v1', t.name);
+                      } catch {
+                        // ignore
+                      }
+                      playEquipSound(settings.soundEnabled);
+                      setTitlesOpen(false);
+                      flashToast(`Ünvan seçildi: ${t.name}`);
+                    }}
+                    className={`w-full flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-left ${
+                      activeTitle === t.name
+                        ? 'bg-indigo-600 border-indigo-700 text-white'
+                        : t.unlocked
+                        ? 'bg-slate-50 hover:bg-indigo-50 border-slate-200 text-slate-900 cursor-pointer'
+                        : 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
+                    }`}
+                  >
+                    <div>
+                      <div className="text-sm font-extrabold">{t.name}</div>
+                      <div className={`text-[11px] ${activeTitle === t.name ? 'text-indigo-100' : 'text-slate-500'}`}>
+                        {t.req}
+                      </div>
+                    </div>
+                    {activeTitle === t.name ? (
+                      <Check className="w-4 h-4" />
+                    ) : !t.unlocked ? (
+                      <Lock className="w-4 h-4" />
+                    ) : null}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

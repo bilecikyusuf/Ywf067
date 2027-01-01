@@ -23,6 +23,11 @@ import {
   Users,
   Server,
   Dices,
+  Music,
+  Search,
+  Plus,
+  CheckSquare,
+  Square,
 } from 'lucide-react';
 import {
   GLOBAL_PATCH_NOTES,
@@ -36,6 +41,12 @@ import {
 import type { GameSettings, GradeLevel } from '../types/game';
 import { getGradeLabel } from '../types/curriculum';
 import { playLaunchSound, playTapSound } from '../utils/sound';
+import {
+  launcherMusic,
+  loadLauncherMusicMode,
+  saveLauncherMusicMode,
+  type LauncherMusicMode,
+} from '../utils/launcherMusic';
 import {
   PatchNotesList,
   PatchNotesModal,
@@ -121,6 +132,63 @@ export function GameLauncher({
     }
     return 'night';
   });
+  const [musicMode, setMusicMode] = useState<LauncherMusicMode>(() => loadLauncherMusicMode());
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [cmdQuery, setCmdQuery] = useState('');
+  const [goalInput, setGoalInput] = useState('');
+  const [goals, setGoals] = useState<Array<{ id: string; text: string; done: boolean }>>(() => {
+    try {
+      const raw = window.localStorage.getItem('novaplay_goals_v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdOpen((v) => !v);
+        setCmdQuery('');
+      } else if (e.key === 'Escape' && cmdOpen) {
+        setCmdOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [cmdOpen]);
+
+  const saveGoals = (next: Array<{ id: string; text: string; done: boolean }>) => {
+    setGoals(next);
+    try {
+      window.localStorage.setItem('novaplay_goals_v1', JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      launcherMusic.stop();
+    };
+  }, []);
+
+  const cycleMusicMode = () => {
+    const order: LauncherMusicMode[] = ['off', 'lofi', 'epic'];
+    const next = order[(order.indexOf(musicMode) + 1) % order.length];
+    setMusicMode(next);
+    saveLauncherMusicMode(next);
+    launcherMusic.setMode(next);
+    showToast(
+      next === 'lofi'
+        ? 'Müzik: Lo-Fi Rahatlatıcı açıldı'
+        : next === 'epic'
+        ? 'Müzik: Epik Macera açıldı'
+        : 'Müzik kapatıldı'
+    );
+  };
   const [galleryFilter, setGalleryFilter] = useState<'all' | LauncherGameId>('all');
   const [failedImages, setFailedImages] = useState<Partial<Record<LauncherGameId, boolean>>>({});
   const [comingSoonOpen, setComingSoonOpen] = useState(false);
@@ -509,6 +577,35 @@ export function GameLauncher({
             <button
               type="button"
               onClick={() => {
+                setCmdQuery('');
+                setCmdOpen(true);
+              }}
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/6 hover:bg-white/12 border border-white/10 text-xs font-bold text-slate-300 cursor-pointer"
+              title="Hızlı Komut Arama (Ctrl+K)"
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span className="font-mono text-[10px] text-slate-400">Ctrl+K</span>
+            </button>
+            <button
+              type="button"
+              onClick={cycleMusicMode}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer ${
+                musicMode === 'lofi'
+                  ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
+                  : musicMode === 'epic'
+                  ? 'bg-purple-500/25 border-purple-400/45 text-purple-200'
+                  : 'bg-white/6 border-white/10 text-slate-300 hover:bg-white/12'
+              }`}
+              title="Arka Plan Müziği (Kapalı / Lo-Fi / Epik)"
+            >
+              <Music className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">
+                {musicMode === 'lofi' ? 'Lo-Fi' : musicMode === 'epic' ? 'Epik' : 'Müzik'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
                 playTapSound(settings.soundEnabled);
                 setGlobalNotesOpen(true);
               }}
@@ -699,6 +796,86 @@ export function GameLauncher({
                       </button>
                     </div>
                   </div>
+                </section>
+
+                {/* Personal Quick Goals & Notes Board */}
+                <section className="rounded-3xl bg-[#111830] border border-white/10 p-5 sm:p-6 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="font-display text-base sm:text-lg font-extrabold text-white flex items-center gap-2">
+                      <CheckSquare className="w-4 h-4 text-emerald-400" />
+                      <span>Hızlı Hedefler & Not Panosu</span>
+                    </h2>
+                    <span className="text-[11px] font-bold text-slate-400">
+                      {goals.filter((g) => g.done).length}/{goals.length} tamamlandı
+                    </span>
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={goalInput}
+                      onChange={(e) => setGoalInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && goalInput.trim()) {
+                          saveGoals([{ id: `${Date.now()}`, text: goalInput.trim(), done: false }, ...goals].slice(0, 10));
+                          setGoalInput('');
+                        }
+                      }}
+                      placeholder="Hedef yaz (ör: Oda 10'u 3★ bitir)..."
+                      className="flex-1 px-3 py-2 rounded-xl bg-[#0b1020] border border-white/15 text-xs sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!goalInput.trim()) return;
+                        saveGoals([{ id: `${Date.now()}`, text: goalInput.trim(), done: false }, ...goals].slice(0, 10));
+                        setGoalInput('');
+                        playTapSound(settings.soundEnabled);
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold cursor-pointer inline-flex items-center gap-1"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Ekle</span>
+                    </button>
+                  </div>
+                  {goals.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {goals.map((g) => (
+                        <div
+                          key={g.id}
+                          className="flex items-center justify-between gap-2 rounded-xl bg-[#0b1020] border border-white/10 px-3 py-2"
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              saveGoals(goals.map((it) => (it.id === g.id ? { ...it, done: !it.done } : it)))
+                            }
+                            className="flex items-center gap-2 text-left min-w-0 flex-1 cursor-pointer"
+                          >
+                            {g.done ? (
+                              <CheckSquare className="w-4 h-4 text-emerald-400 shrink-0" />
+                            ) : (
+                              <Square className="w-4 h-4 text-slate-400 shrink-0" />
+                            )}
+                            <span
+                              className={`text-xs font-semibold truncate ${
+                                g.done ? 'line-through text-slate-500' : 'text-slate-100'
+                              }`}
+                            >
+                              {g.text}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => saveGoals(goals.filter((it) => it.id !== g.id))}
+                            className="text-slate-500 hover:text-rose-400 cursor-pointer"
+                            aria-label="Sil"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </section>
 
                 {/* All Games Screenshots Showcase */}
@@ -1283,6 +1460,80 @@ export function GameLauncher({
           <span>{shortcutToast}</span>
         </div>
       )}
+      {/* Ctrl+K Quick Command Search Modal */}
+      {cmdOpen && (() => {
+        const items: Array<{ label: string; sub: string; run: () => void }> = [
+          ...LAUNCHER_GAMES.map((g) => ({
+            label: g.title,
+            sub: `Oyun · ${g.statusLabel}`,
+            run: () => {
+              selectGame(g.id);
+              onLaunchGame(g.id);
+            },
+          })),
+          { label: 'Profil & Şans Çarkı', sub: 'Avatar, başarımlar ve istatistikler', run: () => selectGame('profile') },
+          { label: 'Arkadaşlar & 1v1 Düello', sub: 'Sosyal panel', run: () => selectGame('friends') },
+          { label: 'Açık Sunucular', sub: 'Canlı odalar', run: () => selectGame('servers') },
+          { label: 'Yama Notları', sub: `Sürüm v${LAUNCHER_VERSION}`, run: () => setGlobalNotesOpen(true) },
+          { label: 'Müzik Değiştir', sub: 'Kapalı / Lo-Fi / Epik', run: () => cycleMusicMode() },
+          { label: 'Ayarlar', sub: 'Ses ve görünüm', run: () => onOpenSettings() },
+        ];
+        const q = cmdQuery.trim().toLowerCase();
+        const filtered = q ? items.filter((it) => `${it.label} ${it.sub}`.toLowerCase().includes(q)) : items;
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-start justify-center pt-20 p-4"
+            onClick={() => setCmdOpen(false)}
+          >
+            <div
+              className="w-full max-w-lg rounded-2xl bg-[#111830] border border-sky-400/35 shadow-2xl overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center gap-2 px-4 py-3 border-b border-white/10">
+                <Search className="w-4 h-4 text-sky-300" />
+                <input
+                  autoFocus
+                  type="text"
+                  value={cmdQuery}
+                  onChange={(e) => setCmdQuery(e.target.value)}
+                  placeholder="Oyun, menü veya özellik ara..."
+                  className="flex-1 bg-transparent text-sm font-semibold text-white placeholder:text-slate-400 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setCmdOpen(false)}
+                  className="text-slate-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="max-h-72 overflow-y-auto p-2 space-y-1">
+                {filtered.map((it) => (
+                  <button
+                    key={it.label}
+                    type="button"
+                    onClick={() => {
+                      setCmdOpen(false);
+                      playTapSound(settings.soundEnabled);
+                      it.run();
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-sky-500/20 text-left cursor-pointer"
+                  >
+                    <div>
+                      <div className="text-sm font-extrabold text-white">{it.label}</div>
+                      <div className="text-[11px] text-slate-400">{it.sub}</div>
+                    </div>
+                    <ExternalLink className="w-3.5 h-3.5 text-sky-300 opacity-70" />
+                  </button>
+                ))}
+                {filtered.length === 0 && (
+                  <div className="text-center text-xs text-slate-400 py-6">Sonuç bulunamadı.</div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

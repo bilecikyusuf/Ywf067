@@ -80,12 +80,24 @@ export interface LauncherGameEntry {
 }
 
 export const LAUNCHER_BRAND = 'NovaPlay Launcher';
-export const LAUNCHER_VERSION = '3.0.0';
+export const LAUNCHER_VERSION = '4.0.0';
 
 export const GLOBAL_PATCH_NOTES: GamePatchNote[] = [
   {
-    version: '3.0.0',
+    version: '4.0.0',
     date: 'Güncel Sürüm',
+    title: 'Dev 4.0.0 Güncellemesi: Parkur, Boss Rush, Kanıt Albümü, Müzik & Ctrl+K Arama',
+    items: [
+      'Serbest Dünya 3D: Hız Rampası ve 3 Uçma Halkası, İskele Balıkçılığı mini oyunu, Blok Eseri Şemaları (kaydet/yükle/sil), 3D Paraşüt (havadayken Space), 6 platformlu spiral Parkur Kulesi ve PNG Fotoğraf çekme butonu eklendi.',
+      'Sayı Krallığı 3D: Demirci Ocağı (+1..+5 geliştirme), Canavar Ansiklopedisi, savaşta Süper Vuruş Barı, Boss Rush modu, Kahraman Ünvanları ve 5 dk 2x XP & Altın İksiri eklendi.',
+      'Kilitli Oda (BETA): 1–3 Yıldız ve en iyi süre rekoru, Ses/Gürültü sensörü, oda bazlı Not Defteri, Flaşlı Kamera & Kanıt Albümü, Sakin / Normal / Kâbus korku modları ve Rastgele Oda butonu eklendi.',
+      'Sayı Arenası & NovaPlay Launcher: %50 Joker, 2x ZOR puan çarpanı ve Günlük 10 Soru görevi; başlatıcıya Lo-Fi / Epik müzik çalar, canlı Oynama Süresi & Rekorlar paneli, Ctrl+K Komut Arama ve Hızlı Hedefler & Not Panosu eklendi.',
+      'Not (Planlanan Yenileme): Kule Savunma (deneme sürümü) şimdilik kaldırıldı; ileride yenilenmiş olarak geri dönmek üzere fikir notlarında tutuldu.',
+    ],
+  },
+  {
+    version: '3.0.0',
+    date: 'Önceki Sürüm',
     title: 'Dev 3.0.0 Güncellemesi: Altınlar, Trambolin, Mini Harita, Sandıklar & Profil Hub',
     items: [
       'Serbest Dünya 3D: Haritaya toplanabilir 12 dönen altın (45 sn sonra yeniden doğar), meydanda Süper Zıplama Pedi (Trambolin), araba Nitro + Korna, Mini Yarış Pisti, 60 sn Blok İnşaat Yarışması, canlı yağmur/kar hava durumu, hızlı seyahat ve yeni ada açıldığında otomatik havai fişek kutlaması eklendi.',

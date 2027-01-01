@@ -4,6 +4,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   ArrowLeft,
   BookOpen,
+  Camera,
   ChevronDown,
   ChevronUp,
   Clock,
@@ -23,6 +24,9 @@ import {
   Share2,
   ShieldAlert,
   ShieldCheck,
+  Shuffle,
+  Star,
+  StickyNote,
   Trophy,
   User as UserIcon,
   Users,
@@ -224,12 +228,54 @@ export function EscapeRoomGame({
   const [infLighter, setInfLighter] = useState(false);
   const [noclipMode, setNoclipMode] = useState(false);
   const [staminaPct, setStaminaPct] = useState(100);
+  const [noisePct, setNoisePct] = useState(0);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [roomNoteText, setRoomNoteText] = useState('');
+  const [lastEarnedStars, setLastEarnedStars] = useState<number>(3);
+  const [horrorMode, setHorrorMode] = useState<'calm' | 'normal' | 'nightmare'>(() => {
+    try {
+      const m = window.localStorage.getItem('escape_horror_mode_v1');
+      if (m === 'calm' || m === 'normal' || m === 'nightmare') return m;
+    } catch {
+      // ignore
+    }
+    return 'normal';
+  });
+  const [camFlash, setCamFlash] = useState(false);
+  const [albumOpen, setAlbumOpen] = useState(false);
+  const [evidenceAlbum, setEvidenceAlbum] = useState<Array<{ roomId: number; name: string; clue: string }>>(() => {
+    try {
+      const raw = window.localStorage.getItem('escape_album_v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const horrorModeRef = useRef(horrorMode);
+  horrorModeRef.current = horrorMode;
+  const [roomRecords, setRoomRecords] = useState<Record<number, { stars: number; bestSec: number }>>(() => {
+    try {
+      const raw = window.localStorage.getItem('escape_room_records_v1');
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
   const [radarState, setRadarState] = useState<{ x: number; z: number; yaw: number; trapAlert: boolean }>({
     x: 0,
     z: 0,
     yaw: 0,
     trapAlert: false,
   });
+
+  useEffect(() => {
+    try {
+      setRoomNoteText(window.localStorage.getItem(`escape_notes_v1_r${roomId}`) ?? '');
+    } catch {
+      setRoomNoteText('');
+    }
+  }, [roomId]);
 
   const room = getEscapeRoom(roomId);
   const storyNote = getRoomStoryNote(roomId);
@@ -311,6 +357,7 @@ export function EscapeRoomGame({
   const infLighterRef = useRef(infLighter);
   const noclipRef = useRef(noclipMode);
   const staminaRef = useRef(100);
+  const noiseRef = useRef(0);
   const isFounderRef = useRef(false);
   const triggerScareRef = useRef<(() => void) | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -1143,6 +1190,23 @@ export function EscapeRoomGame({
           return;
         }
         playEscapeVictory(soundRef.current);
+        const stars =
+          wrongStrikes === 0 && elapsedSec <= 95 ? 3 : wrongStrikes <= 1 && elapsedSec <= 180 ? 2 : 1;
+        setLastEarnedStars(stars);
+        setRoomRecords((prev) => {
+          const cur = prev[room.id];
+          const nextRec = {
+            stars: Math.max(cur?.stars ?? 0, stars),
+            bestSec: cur ? Math.min(cur.bestSec, elapsedSec) : elapsedSec,
+          };
+          const updated = { ...prev, [room.id]: nextRec };
+          try {
+            window.localStorage.setItem('escape_room_records_v1', JSON.stringify(updated));
+          } catch {
+            // ignore
+          }
+          return updated;
+        });
         setEscaped(true);
         const nextHighest = Math.max(highestRoom, Math.min(TOTAL_ESCAPE_ROOMS, room.id + 1));
         setHighestRoom(nextHighest);
@@ -1277,8 +1341,10 @@ export function EscapeRoomGame({
           const speed = canSprint ? 5.3 : 3.5;
           if (canSprint && !(infBatteryRef.current && isFounderRef.current)) {
             staminaRef.current = Math.max(0, staminaRef.current - dt * 28);
+            noiseRef.current = Math.min(100, noiseRef.current + dt * 42);
           } else {
             staminaRef.current = Math.min(100, staminaRef.current + dt * 14);
+            noiseRef.current = Math.min(100, noiseRef.current + dt * (canSprint ? 36 : 11));
           }
           const nextX = camera.position.x + _move.x * speed * dt;
           const nextZ = camera.position.z + _move.z * speed * dt;
@@ -1300,6 +1366,7 @@ export function EscapeRoomGame({
           camera.position.y = EYE_HEIGHT + Math.sin(t * 9) * 0.035;
         } else {
           staminaRef.current = Math.min(100, staminaRef.current + dt * 22);
+          noiseRef.current = Math.max(0, noiseRef.current - dt * 28);
           camera.position.y = THREE.MathUtils.damp(camera.position.y, EYE_HEIGHT, 8, dt);
         }
       }
@@ -1344,12 +1411,15 @@ export function EscapeRoomGame({
           setBatteryPct(100);
         }
       } else if (flashlightOnRef.current && batteryPctRef.current > 0 && !modalOpenRef.current) {
-        batteryPctRef.current = Math.max(0, batteryPctRef.current - dt * 0.85);
+        const drainRate =
+          horrorModeRef.current === 'calm' ? 0.45 : horrorModeRef.current === 'nightmare' ? 1.55 : 0.85;
+        batteryPctRef.current = Math.max(0, batteryPctRef.current - dt * drainRate);
         uiBatteryTimer += dt;
         if (uiBatteryTimer > 0.4) {
           uiBatteryTimer = 0;
           setBatteryPct(batteryPctRef.current);
           setStaminaPct(Math.round(staminaRef.current));
+          setNoisePct(Math.round(noiseRef.current));
         }
         if (batteryPctRef.current <= 0) {
           flashlightOnRef.current = false;
@@ -1998,6 +2068,15 @@ export function EscapeRoomGame({
               />
             </div>
           </div>
+          <div className="hidden sm:flex items-center gap-1.5 text-[10px] font-bold text-amber-200" title="Ses / Gürültü Sensörü">
+            <Volume2 className={`w-3 h-3 ${noisePct >= 75 ? 'text-rose-400 animate-pulse' : 'text-amber-400'}`} />
+            <div className="w-12 h-2 rounded-full bg-white/15 overflow-hidden">
+              <div
+                className={`h-full transition-all ${noisePct >= 75 ? 'bg-rose-500' : noisePct >= 45 ? 'bg-amber-400' : 'bg-emerald-400'}`}
+                style={{ width: `${noisePct}%` }}
+              />
+            </div>
+          </div>
           <div className="flex items-center gap-2 text-xs text-slate-200 px-2.5 border-x border-white/10">
             {hasKey ? (
               <span className="inline-flex items-center gap-1 text-amber-300 font-semibold">
@@ -2063,6 +2142,95 @@ export function EscapeRoomGame({
           >
             <BookOpen className="w-3.5 h-3.5" />
             <span>Hikâye</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setNotesOpen((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+              notesOpen
+                ? 'bg-yellow-500/30 border-yellow-300/70 text-yellow-100'
+                : 'bg-white/6 border-white/15 text-slate-200 hover:bg-white/12'
+            }`}
+            title="Oda İpucu Not Defteri"
+          >
+            <StickyNote className="w-3.5 h-3.5" />
+            <span>Notlar</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setCamFlash(true);
+              window.setTimeout(() => setCamFlash(false), 220);
+              const clueText =
+                inventory.length > 0 ? inventory[inventory.length - 1] : room.hints[0] || `${room.name} kanıtı`;
+              setEvidenceAlbum((prev) => {
+                if (prev.some((e) => e.roomId === room.id)) return prev;
+                const next = [{ roomId: room.id, name: room.name, clue: clueText }, ...prev].slice(0, 30);
+                try {
+                  window.localStorage.setItem('escape_album_v1', JSON.stringify(next));
+                } catch {
+                  // ignore
+                }
+                return next;
+              });
+              showToast(`Kanıt fotoğraflandı! (Albüm: ${evidenceAlbum.length + (evidenceAlbum.some((e) => e.roomId === room.id) ? 0 : 1)})`);
+            }}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-400/40 text-xs font-semibold text-cyan-100 cursor-pointer"
+            title="Flaşlı Kamera ile Kanıt Çek"
+          >
+            <Camera className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">Çek</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setAlbumOpen(true)}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/6 hover:bg-white/12 border border-white/15 text-xs font-semibold text-slate-200 cursor-pointer"
+            title="Kanıt Albümü"
+          >
+            <span>Albüm ({evidenceAlbum.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const order: Array<'calm' | 'normal' | 'nightmare'> = ['calm', 'normal', 'nightmare'];
+              const next = order[(order.indexOf(horrorMode) + 1) % order.length];
+              setHorrorMode(next);
+              try {
+                window.localStorage.setItem('escape_horror_mode_v1', next);
+              } catch {
+                // ignore
+              }
+              showToast(
+                next === 'calm'
+                  ? 'Korku Seviyesi: Sakin (Pil yavaş biter)'
+                  : next === 'nightmare'
+                  ? 'Korku Seviyesi: KÂBUS (Pil hızlı biter & karanlık!)'
+                  : 'Korku Seviyesi: Normal'
+              );
+            }}
+            className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold cursor-pointer ${
+              horrorMode === 'nightmare'
+                ? 'bg-rose-700/45 border-rose-400/60 text-rose-100'
+                : horrorMode === 'calm'
+                ? 'bg-emerald-700/35 border-emerald-400/50 text-emerald-100'
+                : 'bg-white/6 border-white/15 text-slate-200'
+            }`}
+            title="Korku Seviyesini Değiştir"
+          >
+            {horrorMode === 'calm' ? 'Sakin' : horrorMode === 'nightmare' ? 'Kâbus' : 'Normal'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const max = Math.max(1, Math.min(TOTAL_ESCAPE_ROOMS, highestRoom));
+              const rand = Math.floor(Math.random() * max) + 1;
+              switchRoom(rand);
+              showToast(`Rastgele oda: Oda ${rand}`);
+            }}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-purple-600/25 hover:bg-purple-600/40 border border-purple-400/40 text-xs font-semibold text-purple-100 cursor-pointer"
+            title="Rastgele Açık Odaya Git"
+          >
+            <Shuffle className="w-3.5 h-3.5" />
           </button>
           {online.roomCode && (
             <button
@@ -2246,6 +2414,21 @@ export function EscapeRoomGame({
             <p className="mt-2 text-sm text-slate-300">
               {room.name} odasının kilidini çözdün ve {room.keyLabel} ile ilerledin.
             </p>
+            <div className="mt-4 flex items-center justify-center gap-1.5">
+              {[1, 2, 3].map((s) => (
+                <Star
+                  key={s}
+                  className={`w-7 h-7 ${
+                    s <= lastEarnedStars ? 'text-amber-400 fill-amber-400' : 'text-slate-600'
+                  }`}
+                />
+              ))}
+            </div>
+            {roomRecords[room.id] && (
+              <div className="mt-1 text-[11px] font-bold text-amber-300">
+                Rekor: {roomRecords[room.id].stars}★ · {formatTime(roomRecords[room.id].bestSec)}
+              </div>
+            )}
             <div className="mt-5 grid grid-cols-2 gap-3 text-left">
               <div className="rounded-xl bg-white/5 border border-white/10 p-3">
                 <div className="text-[11px] text-slate-400">Süre</div>
@@ -2305,9 +2488,89 @@ export function EscapeRoomGame({
         />
       )}
 
-      {/* Floor Trap Red Alarm Flash */}
-      {trapFlash && (
-        <div className="pointer-events-none fixed inset-0 z-40 bg-red-600/35 animate-pulse" aria-hidden="true" />
+      {/* Floor Trap Red Alarm Flash, Camera Flash, High Noise Pulse & Nightmare Darkness */}
+      {camFlash && (
+        <div className="pointer-events-none fixed inset-0 z-50 bg-white/85" aria-hidden="true" />
+      )}
+      {horrorMode === 'nightmare' && phase === 'play' && (
+        <div className="pointer-events-none fixed inset-0 z-10 bg-black/35" aria-hidden="true" />
+      )}
+      {(trapFlash || (noisePct >= 82 && !noclipMode)) && (
+        <div
+          className={`pointer-events-none fixed inset-0 z-40 animate-pulse ${
+            trapFlash ? 'bg-red-600/35' : 'shadow-[inset_0_0_90px_rgba(245,158,11,0.32)]'
+          }`}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Evidence Album Modal */}
+      {albumOpen && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#111827] border border-cyan-400/40 shadow-2xl p-5 text-white space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="font-display font-extrabold text-lg text-cyan-200 flex items-center gap-2">
+                <Camera className="w-5 h-5" /> Kanıt Albümü ({evidenceAlbum.length})
+              </div>
+              <button
+                type="button"
+                onClick={() => setAlbumOpen(false)}
+                className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="max-h-64 overflow-y-auto space-y-2">
+              {evidenceAlbum.length === 0 ? (
+                <div className="text-center text-xs text-slate-400 py-6">
+                  Henüz kanıt fotoğrafı çekmedin. Alt panelden &quot;Çek&quot; butonunu kullan!
+                </div>
+              ) : (
+                evidenceAlbum.map((item) => (
+                  <div key={item.roomId} className="rounded-xl bg-white/5 border border-white/10 p-3 space-y-1">
+                    <div className="text-xs font-extrabold text-amber-300">
+                      Oda {item.roomId} · {item.name}
+                    </div>
+                    <div className="text-xs text-slate-200">{item.clue}</div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Per-Room Scratchpad Notebook Drawer */}
+      {notesOpen && (
+        <div className="fixed bottom-24 right-4 z-40 w-64 rounded-2xl bg-[#fbf2d8] border-2 border-amber-700/70 shadow-2xl p-3 text-stone-900 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-black text-amber-950 flex items-center gap-1">
+              <StickyNote className="w-3.5 h-3.5" /> Oda {roomId} Not Defteri
+            </span>
+            <button
+              type="button"
+              onClick={() => setNotesOpen(false)}
+              className="w-6 h-6 rounded-md bg-stone-900/10 hover:bg-stone-900/20 flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <textarea
+            rows={4}
+            value={roomNoteText}
+            onChange={(e) => {
+              const v = e.target.value;
+              setRoomNoteText(v);
+              try {
+                window.localStorage.setItem(`escape_notes_v1_r${roomId}`, v);
+              } catch {
+                // ignore
+              }
+            }}
+            placeholder="Şifre parçalarını buraya not al..."
+            className="w-full rounded-xl bg-white/75 border border-amber-800/30 p-2 text-xs font-semibold text-stone-900 focus:outline-none focus:border-amber-700 resize-none"
+          />
+        </div>
       )}
 
       {/* Live Room Mini-Map Radar & Heartbeat (BPM) */}

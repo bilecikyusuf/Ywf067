@@ -465,6 +465,64 @@ export function LauncherProfilePanel({
           )}
         </div>
       </section>
+
+      {/* Playtime & Game Records Panel */}
+      <section className="rounded-3xl bg-[#111830] border border-white/10 p-5 sm:p-6 space-y-4">
+        <div className="flex items-center gap-2">
+          <Trophy className="w-5 h-5 text-sky-300" />
+          <h3 className="font-display text-lg font-extrabold text-white">
+            Oynama Süresi & Rekorlar
+          </h3>
+        </div>
+        {(() => {
+          let playtime: Record<string, number> = {};
+          let fishTotal = 0;
+          let escStars = 0;
+          let worldChests = 0;
+          try {
+            playtime = JSON.parse(window.localStorage.getItem('novaplay_playtime_v1') || '{}') || {};
+            fishTotal = Number(window.localStorage.getItem('serbest_fish_v1')) || 0;
+            const escRaw = JSON.parse(window.localStorage.getItem('escape_room_records_v1') || '{}') || {};
+            escStars = Object.values(escRaw as Record<string, { stars?: number }>).reduce(
+              (acc, r) => acc + (Number(r?.stars) || 0),
+              0
+            );
+            const wcRaw = JSON.parse(window.localStorage.getItem('rpg_world_chests_v1') || '[]');
+            worldChests = Array.isArray(wcRaw) ? wcRaw.length : 0;
+          } catch {
+            // ignore
+          }
+          const fmtMin = (sec?: number) => {
+            const s = Math.max(0, Number(sec) || 0);
+            if (s < 60) return `${Math.round(s)} sn`;
+            return `${Math.floor(s / 60)} dk`;
+          };
+          const rows = [
+            { label: 'Sayı Arenası', time: fmtMin(playtime['sayi-arenasi']), extra: `${scoresCount} kayıtlı skor` },
+            { label: 'Sayı Krallığı 3D', time: fmtMin(playtime['oyun-2']), extra: `Sv.${stats.rpgLevel} · ${worldChests} hazine` },
+            { label: 'Serbest Dünya 3D', time: fmtMin(playtime['oyun-3']), extra: `${fishTotal} balık · ${stats.buildBest} blok` },
+            { label: 'Kilitli Oda (BETA)', time: fmtMin(playtime['oyun-4']), extra: `Oda ${stats.escapeHighest} · ${escStars}★` },
+          ];
+          return (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {rows.map((r) => (
+                <div
+                  key={r.label}
+                  className="rounded-2xl bg-[#0b1020] border border-white/10 p-3.5 flex items-center justify-between gap-2"
+                >
+                  <div>
+                    <div className="text-sm font-extrabold text-white">{r.label}</div>
+                    <div className="text-[11px] text-slate-400">{r.extra}</div>
+                  </div>
+                  <span className="font-mono text-xs font-black px-2.5 py-1 rounded-lg bg-sky-500/15 text-sky-300 border border-sky-400/25 tabular-nums">
+                    {r.time}
+                  </span>
+                </div>
+              ))}
+            </div>
+          );
+        })()}
+      </section>
     </div>
   );
 }
